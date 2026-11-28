@@ -4,6 +4,6 @@
 
 - Gold and XP are no longer saved as 0 at logout; logout keeps the last values read during play ([#1](https://github.com/knightoftheoldcode/forever-logbook/issues/1)).
 - Surnames are saved as `surname`, not as the realm, and records are keyed `Name Surname`. Schema 2; schema 1 records move over on first load ([#3](https://github.com/knightoftheoldcode/forever-logbook/issues/3)).
-- The addon's own /played requests no longer print in chat on WoW Forever: chat windows stop listening for the reply while a request is out, instead of relying on a chat function Forever doesn't use ([#4](https://github.com/knightoftheoldcode/forever-logbook/issues/4)).
+- The addon never touches chat. WoW Forever prints /played at every login, and the addon now reads that reply instead of asking at login and trying to hide the answer; it asks only if no reply comes within 15 seconds. Level-ups record an estimated /played instead of asking. Replaces the chat muting from [#4](https://github.com/knightoftheoldcode/forever-logbook/issues/4), which hid the game's login messages ([#7](https://github.com/knightoftheoldcode/forever-logbook/issues/7)).
 
 First version: /played (asked quietly at login and after each level-up), sessions, level-ups, dungeon visits, deaths, XP and gold per character, `/flog` commands, and a test harness with a fake WoW API. Not yet tested in game.

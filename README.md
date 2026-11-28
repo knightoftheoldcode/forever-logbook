@@ -2,7 +2,7 @@
 
 A quiet logbook for every character in WoW Forever. It notes your /played time, each play session, every level-up, your dungeon runs and deaths, and your latest XP and gold. Solo, duo or with a group.
 
-It has no window and no chat spam. It writes everything to its saved-variables file, where you can read it with `/flog` in game, or with your own tools outside the game: a spreadsheet, a script, a desktop widget. That last part is why it exists: other journal addons show your history inside WoW, and this one keeps it somewhere your other tools can reach.
+It has no window and never touches your chat. It writes everything to its saved-variables file, where you can read it with `/flog` in game, or with your own tools outside the game: a spreadsheet, a script, a desktop widget. That last part is why it exists: other journal addons show your history inside WoW, and this one keeps it somewhere your other tools can reach.
 
 Nothing leaves your computer. The addon makes no network calls and talks to no other players.
 
@@ -10,14 +10,14 @@ Nothing leaves your computer. The addon makes no network calls and talks to no o
 
 1. Download this repository (Code → Download ZIP) or a release.
 2. Copy the `ForeverLogbook` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
-3. Log in. It starts logging right away; the first `/played` total arrives a few seconds after login.
+3. Log in. It starts logging right away and takes your played time from the /played the game prints at login (it asks the server itself only if that hasn't come within 15 seconds).
 
 ## Commands
 
 | Command | What it does |
 |---|---|
 | `/flog` | This character's summary: played time (total and this level), this session, the last level-up, and how much is logged |
-| `/flog played` | Ask the server for a fresh /played (quietly) |
+| `/flog played` | Ask the server for a fresh /played (it prints in chat as usual) |
 | `/flog dungeons` | The last five dungeon visits |
 | `/flog help` | The list above |
 
@@ -29,11 +29,11 @@ Per character, in the `ForeverLogbookDB` saved variable. WoW Forever characters 
 |---|---|
 | `name`, `surname`, `class`, `race`, `faction`, `level` | Who |
 | `realm` | Only when the game reports one (WoW Forever doesn't) |
-| `played` | `{total, level, at}`: the last /played answer in seconds (all time, this level) and when it came |
+| `played` | `{total, level, at}`: played seconds (all time, this level) as of `at`: the last /played answer, or the estimate taken at a level-up |
 | `xp` | `{current, max, rested}` |
 | `money` | Gold in copper |
 | `sessions[]` | `{login, logout, level_start, level_end, money_start, money_end, played_start, played_end, zone}` |
-| `levels[]` | `{level, at, zone, played}` (`played` is filled by the /played asked right after the level-up) |
+| `levels[]` | `{level, at, zone, played}` (`played` is estimated from the clock at the level-up; the addon doesn't ask the server mid-play) |
 | `dungeons[]` | `{name, instance_id, kind, difficulty, difficulty_id, entered, left, level, level_end, group}` |
 | `deaths[]` | `{at, zone, level, dungeon}` |
 | `updated` | When the record last changed |
