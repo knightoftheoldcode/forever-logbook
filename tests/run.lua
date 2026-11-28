@@ -17,9 +17,24 @@ function time() return clock end
 function date(fmt, t) return os.date(fmt, t) end
 function strlower(s) return string.lower(s) end
 function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
-function CreateFrame()
-  local f = { events = {} }
-  function f:SetScript(_, fn) self.handler = fn end
+-- Frames and font strings: the calls the addon uses are recorded, and any
+-- other widget call (SetPoint, SetWidth, ...) is a no-op.
+local noop = function() end
+local widget = { __index = function() return noop end }
+local fontstrings, checkbuttons = {}, {}
+local function fontString()
+  local fs = setmetatable({}, widget)
+  function fs:SetText(t) self.text = t end
+  fontstrings[#fontstrings + 1] = fs
+  return fs
+end
+function CreateFrame(kind, _, _, template)
+  local f = setmetatable({ events = {}, scripts = {}, template = template }, widget)
+  function f:SetScript(name, fn) self.scripts[name] = fn; if name == "OnEvent" then self.handler = fn end end
+  function f:CreateFontString() return fontString() end
+  function f:SetChecked(v) self.checked = v and true or false end
+  function f:GetChecked() return self.checked end
+  if kind == "CheckButton" then checkbuttons[#checkbuttons + 1] = f end
   function f:RegisterEvent(e) self.events[e] = true end
   function f:UnregisterEvent(e) self.events[e] = nil end
   function f:IsEventRegistered(e) return self.events[e] == true end
@@ -27,6 +42,19 @@ function CreateFrame()
   return f
 end
 C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+-- WoW's Settings panel: records the one category and whether it was opened.
+local settingsPanel, settingsOpened
+Settings = {
+  RegisterCanvasLayoutCategory = function(frame, name)
+    settingsPanel = frame
+    return { name = name, GetID = function() return 42 end }
+  end,
+  RegisterAddOnCategory = noop,
+  OpenToCategory = function(id) settingsOpened = id end,
+}
+local centre = {}
+UIErrorsFrame = { AddMessage = function(_, msg) centre[#centre + 1] = msg end }
+C_AddOns = { GetAddOnMetadata = function(_, key) return key == "Version" and "1.0.0" or nil end }
 DEFAULT_CHAT_FRAME = { AddMessage = function(_, msg) chat[#chat + 1] = msg end }
 SlashCmdList = {}
 function UnitFullName() return state.name, state.surname end
@@ -134,8 +162,22 @@ state.resting = true
 fire("PLAYER_UPDATE_RESTING")
 check("resting in an inn", c.xp.resting, true)
 check("resting read time", c.xp.at, clock)
+-- The alert waits 2 seconds; resting held, so it's announced (#13).
+runTimers()
+check("resting announced mid-screen", centre[#centre], "Resting: log out here for full-rate rested XP")
+check("and in chat", chat[#chat]:find("full-rate rested XP", 1, true) ~= nil, true)
+-- Out and straight back in (a town's edge): nothing new is said.
+local said = #centre
 state.resting = false
 fire("PLAYER_UPDATE_RESTING")
+state.resting = true
+fire("PLAYER_UPDATE_RESTING")
+runTimers()
+check("a flicker at the town's edge stays quiet", #centre, said)
+state.resting = false
+fire("PLAYER_UPDATE_RESTING")
+runTimers()
+check("leaving announced", centre[#centre], "No longer resting")
 
 -- A dungeon run with a death inside.
 state.inside, state.instance, state.zone = true, "Hall of Thanes", "Hall of Thanes"
@@ -164,6 +206,9 @@ check("dungeon level at the end", c.dungeons[1].level_end, 15)
 -- Slash command output.
 SlashCmdList.FOREVERLOGBOOK("")
 check("summary printed", #chat >= 4, true)
+local saysResting = false
+for _, m in ipairs(chat) do if m:find("Not resting (", 1, true) then saysResting = true end end
+check("/flog says whether you're resting", saysResting, true)
 SlashCmdList.FOREVERLOGBOOK("dungeons")
 check("dungeon list mentions the run", chat[#chat]:find("Hall of Thanes", 1, true) ~= nil, true)
 
@@ -201,6 +246,46 @@ fire("PLAYER_LOGIN")
 local r = ForeverLogbookDB.characters["Tricorius Moonblade-Elune"]
 check("realm in the key when there is one", r and r.realm, "Elune")
 c = r
+
+-- Options panel and login line (#11).
+check("panel registered with Settings", settingsPanel ~= nil, true)
+check("panel name", settingsPanel and settingsPanel.name, "Forever Logbook")
+local loginLines = 0
+for _, m in ipairs(chat) do if m:find("logging Tricorius Moonblade", 1, true) then loginLines = loginLines + 1 end end
+check("login line said at each login", loginLines, 2)
+SlashCmdList.FOREVERLOGBOOK("options")
+check("/flog options opens the panel", settingsOpened, 42)
+local text = {}
+for _, fs in ipairs(fontstrings) do text[#text + 1] = fs.text or "" end
+text = table.concat(text, "\n")
+check("panel shows the status", text:find("Logging Tricorius Moonblade. 3 characters", 1, true) ~= nil, true)
+check("panel shows the version", text:find("Version 1.0.0", 1, true) ~= nil, true)
+check("panel shows the last 7 days", text:find("Last 7 days", 1, true) ~= nil, true)
+check("panel lists other characters", text:find("Mauldrin Snuggleclaw, level 0", 1, true) ~= nil, true)
+local greet = checkbuttons[1]
+check("login line box starts ticked", greet and greet:GetChecked(), true)
+greet:SetChecked(false)
+greet.scripts.OnClick(greet)
+check("unticking saves the setting", ForeverLogbookDB.options.login_line, false)
+local restBox = checkbuttons[2]
+check("resting alerts box starts ticked", restBox and restBox:GetChecked(), true)
+check("panel says whether you're resting", text:find("Not resting: log out in an inn", 1, true) ~= nil, true)
+restBox:SetChecked(false)
+restBox.scripts.OnClick(restBox)
+check("resting alerts setting saved", ForeverLogbookDB.options.resting_alerts, false)
+local quietCentre = #centre
+state.resting = true
+fire("PLAYER_UPDATE_RESTING")
+runTimers()
+check("no resting alert once turned off", #centre, quietCentre)
+state.resting = false
+local before = #chat
+fire("PLAYER_LOGIN")
+runTimers()
+local quiet = true
+for i = before + 1, #chat do if chat[i]:find("logging ", 1, true) then quiet = false end end
+check("no login line once turned off", quiet, true)
+c = ForeverLogbookDB.characters["Tricorius Moonblade-Elune"]
 
 -- Lists stay capped.
 for _ = 1, 510 do fire("PLAYER_DEAD") end

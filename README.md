@@ -2,7 +2,7 @@
 
 A quiet logbook for every character in WoW Forever. It notes your /played time, each play session, every level-up, your dungeon runs and deaths, and your latest XP and gold. Solo, duo or with a group.
 
-It has no window and never touches your chat. It writes everything to its saved-variables file, where you can read it with `/flog` in game, or with your own tools outside the game: a spreadsheet, a script, a desktop widget. That last part is why it exists: other journal addons show your history inside WoW, and this one keeps it somewhere your other tools can reach.
+It stays out of your way: one short hello in chat after login and a note when you start or stop resting (you can turn either off), and a page in Options > AddOns with your stats. It never hides or changes the game's own chat. It writes everything to its saved-variables file, where you can read it in game, or with your own tools outside the game: a spreadsheet, a script, a desktop widget. That last part is why it exists: other journal addons show your history inside WoW, and this one keeps it somewhere your other tools can reach.
 
 Nothing leaves your computer. The addon makes no network calls and talks to no other players.
 
@@ -16,10 +16,20 @@ Nothing leaves your computer. The addon makes no network calls and talks to no o
 
 | Command | What it does |
 |---|---|
-| `/flog` | This character's summary: played time (total and this level), this session, the last level-up, and how much is logged |
+| `/flog` | This character's summary: played time (total and this level), this session, whether you're resting and how much rested XP is banked, the last level-up, and how much is logged |
+| `/flog options` | Open the Forever Logbook page in Options > AddOns: this character's stats (played, this session, XP and rested XP, the last 7 days, all-time counts), every character with level, played time and when it was last seen, and the login line setting. `/flog stats` does the same |
 | `/flog played` | Ask the server for a fresh /played (it prints in chat as usual) |
 | `/flog dungeons` | The last five dungeon visits |
 | `/flog help` | The list above |
+
+## Options
+
+Options > AddOns > Forever Logbook (or `/flog options`) shows that it's logging, which version is running, and the stats above. It also says whether you're resting right now. Two settings, saved for the whole account in `ForeverLogbookDB.options`:
+
+| Setting | Default | What |
+|---|---|---|
+| Say hello in chat a few seconds after login (`login_line`) | on | One line: "logging Name Surname, level 14 · 2h 10m this week · resting · /flog options" ("resting" only when you are) |
+| Tell me when I start or stop resting (`resting_alerts`) | on | WoW only marks resting with a small icon on your portrait. This says "Resting: log out here for full-rate rested XP" or "No longer resting" in the middle of the screen and in chat, once the change has held for 2 seconds, so walking along a town's edge stays quiet |
 
 ## What it records
 
