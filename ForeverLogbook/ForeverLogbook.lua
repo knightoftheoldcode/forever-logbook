@@ -15,10 +15,14 @@
 -- tools can read it from there. The format is described in the README and
 -- carries a `schema` number that only changes when a reader would break.
 --
--- /flog shows this character's summary; /flog help lists the rest.
+-- /flog shows this character's summary; /flog options opens the panel
+-- (Options > AddOns > Forever Logbook) with stats for this character and
+-- the rest; /flog help lists the rest.
 
 local SCHEMA = 2
 local KEEP = 500 -- rows kept per list; the oldest go first
+local WEEK = 7 * 86400
+local ADDON = ...
 
 local frame = CreateFrame("Frame")
 local char -- this character's record
@@ -114,6 +118,8 @@ local function setupCharacter()
   ForeverLogbookDB = ForeverLogbookDB or {}
   local db = ForeverLogbookDB
   db.characters = db.characters or {}
+  -- Account-wide settings (#11). login_line: nil or true = on.
+  db.options = db.options or {}
   migrate(db)
   db.schema = SCHEMA
 
@@ -227,6 +233,185 @@ local function summary()
     #char.sessions, #char.levels, #char.dungeons, #char.deaths))
 end
 
+-- Stats for the options panel and the login line (#11) ----------------------
+
+local function fullName(c)
+  return c.surname and (c.name .. " " .. c.surname) or (c.name or "?")
+end
+
+local function coins(copper)
+  copper = math.floor(math.abs(copper or 0))
+  if GetCoinTextureString then
+    return GetCoinTextureString(copper)
+  end
+  local g, sv, cp = math.floor(copper / 10000), math.floor(copper % 10000 / 100), copper % 100
+  if g > 0 then
+    return string.format("%dg %ds %dc", g, sv, cp)
+  elseif sv > 0 then
+    return string.format("%ds %dc", sv, cp)
+  end
+  return string.format("%dc", cp)
+end
+
+-- The last seven days for a character record: time played, sessions,
+-- levels gained, gold change, dungeons and deaths. The open session counts
+-- up to now.
+local function week(c)
+  local since, t = now() - WEEK, now()
+  local w = { seconds = 0, sessions = 0, levels = 0, dungeons = 0, deaths = 0, gold = nil }
+  local first, last
+  for _, s in ipairs(c.sessions or {}) do
+    local stop = s.logout or (s == session and t) or nil
+    if s.login and stop and stop >= since then
+      w.sessions = w.sessions + 1
+      w.seconds = w.seconds + (stop - math.max(s.login, since))
+      if s.login >= since and s.money_start and not first then first = s.money_start end
+      last = s.logout and s.money_end or (s == session and c.money) or last
+    end
+  end
+  if first and last then w.gold = last - first end
+  for _, l in ipairs(c.levels or {}) do if (l.at or 0) >= since then w.levels = w.levels + 1 end end
+  for _, d in ipairs(c.dungeons or {}) do if (d.entered or 0) >= since then w.dungeons = w.dungeons + 1 end end
+  for _, d in ipairs(c.deaths or {}) do if (d.at or 0) >= since then w.deaths = w.deaths + 1 end end
+  return w
+end
+
+local function playedOf(c)
+  if c == char then
+    return playedNow()
+  end
+  return c.played and c.played.total or nil
+end
+
+local function ago(t)
+  if not t then return "never" end
+  local d = now() - t
+  if d < 60 then return "just now" end
+  return duration(d) .. " ago"
+end
+
+local function version()
+  local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  return get and get(ADDON or "ForeverLogbook", "Version") or "?"
+end
+
+-- The panel's text, built fresh each time it opens.
+local function report()
+  local db, lines = ForeverLogbookDB, {}
+  local function add(fmt, ...) lines[#lines + 1] = select("#", ...) > 0 and string.format(fmt, ...) or fmt end
+  local count = 0
+  for _ in pairs(db.characters) do count = count + 1 end
+  local status = string.format("Logging %s. %d character%s in the logbook. Version %s.",
+    fullName(char), count, count == 1 and "" or "s", version())
+
+  add("|cffffd100This character|r")
+  local race, class = UnitRace("player"), UnitClass("player") -- localized names, not the saved tokens
+  add("%s, level %d %s %s", fullName(char), char.level or 0, race or "", class or "")
+  local played = playedNow()
+  if played then
+    add("Played %s; this level %s", duration(played), duration((char.played.level or 0) + (played - char.played.total)))
+  else
+    add("Played time not known yet (/flog played asks)")
+  end
+  if session then add("This session %s", duration(now() - session.login)) end
+  if char.xp and char.xp.max and char.xp.max > 0 then
+    add("XP %d / %d; rested %d (%d%% of a level)%s", char.xp.current or 0, char.xp.max, char.xp.rested or 0,
+      math.floor(100 * (char.xp.rested or 0) / char.xp.max + 0.5), char.xp.resting and ", resting" or "")
+  end
+  local w = week(char)
+  add(" ")
+  add("|cffffd100Last 7 days|r")
+  add("%s played over %d session%s; %d level%s gained", duration(w.seconds), w.sessions, w.sessions == 1 and "" or "s",
+    w.levels, w.levels == 1 and "" or "s")
+  if w.gold then add("Gold %s%s", w.gold < 0 and "-" or "+", coins(w.gold)) end
+  add("%d dungeon visit%s, %d death%s", w.dungeons, w.dungeons == 1 and "" or "s", w.deaths, w.deaths == 1 and "" or "s")
+  add(" ")
+  add("|cffffd100All time|r")
+  local function n(count, word) return string.format("%d %s%s", count, word, count == 1 and "" or "s") end
+  add("%s, %s, %s, %s logged; gold %s", n(#char.sessions, "session"), n(#char.levels, "level-up"),
+    n(#char.dungeons, "dungeon visit"), n(#char.deaths, "death"), coins(char.money))
+
+  local all, total, gold = {}, 0, 0
+  for _, c in pairs(db.characters) do
+    all[#all + 1] = c
+    total = total + (playedOf(c) or 0)
+    gold = gold + (c.money or 0)
+  end
+  table.sort(all, function(a, b)
+    if a == char then return true elseif b == char then return false end
+    return (a.updated or 0) > (b.updated or 0)
+  end)
+  add(" ")
+  add("|cffffd100All characters|r  (%s played, %s gold)", duration(total), coins(gold))
+  for _, c in ipairs(all) do
+    local p = playedOf(c)
+    add("%s, level %d: %s played, %s", fullName(c), c.level or 0, p and duration(p) or "?",
+      c == char and "playing now" or ("last seen " .. ago(c.updated)))
+  end
+  return status, table.concat(lines, "\n")
+end
+
+local panel, category
+local function refreshPanel()
+  if panel and char then
+    local status, body = report()
+    panel.status:SetText(status)
+    panel.body:SetText(body)
+    panel.greet:SetChecked(ForeverLogbookDB.options.login_line ~= false)
+  end
+end
+
+local function makePanel()
+  if panel then return end
+  panel = CreateFrame("Frame")
+  panel.name = "Forever Logbook"
+  local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
+  title:SetPoint("TOPLEFT", 16, -16)
+  title:SetText("Forever Logbook")
+  panel.status = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
+  panel.status:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
+  panel.greet = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+  panel.greet:SetPoint("TOPLEFT", panel.status, "BOTTOMLEFT", -4, -8)
+  local label = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  label:SetPoint("LEFT", panel.greet, "RIGHT", 4, 0)
+  label:SetText("Say hello in chat a few seconds after login")
+  panel.greet:SetScript("OnClick", function(self)
+    ForeverLogbookDB.options.login_line = self:GetChecked() and true or false
+  end)
+  panel.body = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  panel.body:SetPoint("TOPLEFT", panel.greet, "BOTTOMLEFT", 4, -12)
+  panel.body:SetWidth(580)
+  panel.body:SetJustifyH("LEFT")
+  panel.body:SetJustifyV("TOP")
+  panel:SetScript("OnShow", refreshPanel)
+  if Settings and Settings.RegisterCanvasLayoutCategory then
+    category = Settings.RegisterCanvasLayoutCategory(panel, panel.name)
+    Settings.RegisterAddOnCategory(category)
+  elseif InterfaceOptions_AddCategory then
+    InterfaceOptions_AddCategory(panel)
+  end
+end
+
+local function openPanel()
+  makePanel()
+  if category and Settings and Settings.OpenToCategory then
+    Settings.OpenToCategory(category:GetID())
+  elseif InterfaceOptionsFrame_OpenToCategory then
+    InterfaceOptionsFrame_OpenToCategory(panel)
+    InterfaceOptionsFrame_OpenToCategory(panel) -- the old panel needs two calls to land on it
+  end
+  refreshPanel()
+end
+
+local function loginLine()
+  if not char or ForeverLogbookDB.options.login_line == false then
+    return
+  end
+  local w = week(char)
+  say(string.format("logging %s, level %d · %s this week · /flog options", fullName(char), char.level or 0,
+    duration(w.seconds)))
+end
+
 SLASH_FOREVERLOGBOOK1 = "/flog"
 SlashCmdList.FOREVERLOGBOOK = function(msg)
   msg = strlower(strtrim(msg or ""))
@@ -235,6 +420,8 @@ SlashCmdList.FOREVERLOGBOOK = function(msg)
   end
   if msg == "" or msg == "show" then
     summary()
+  elseif msg == "options" or msg == "stats" then
+    openPanel()
   elseif msg == "played" then
     requestPlayed()
     say("Asked the server for /played; /flog shows it in a moment.")
@@ -246,7 +433,7 @@ SlashCmdList.FOREVERLOGBOOK = function(msg)
         mins and (", " .. mins .. " min") or ", still inside"))
     end
   else
-    say("/flog: summary; /flog played: refresh /played; /flog dungeons: last five dungeon visits")
+    say("/flog: summary; /flog options: stats and settings; /flog played: refresh /played; /flog dungeons: last five dungeon visits")
   end
 end
 
@@ -254,6 +441,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
   if event == "PLAYER_LOGIN" then
     setupCharacter()
     startSession()
+    makePanel()
+    C_Timer.After(5, loginLine)
     -- The game's own login /played usually arrives first; ask only if not.
     C_Timer.After(15, function()
       if session and not session.played_start then

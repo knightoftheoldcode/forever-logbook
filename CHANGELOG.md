@@ -2,6 +2,7 @@
 
 ## 1.0.0 (unreleased)
 
+- An Options > AddOns page (`/flog options`) with this character's stats, the last 7 days, and every character's level, played time and last seen, plus a short login line, on by default, that says it's logging ([#11](https://github.com/knightoftheoldcode/forever-logbook/issues/11)).
 - XP now saves `resting` (in an inn or capital) and `at` (when it was read), so desktop tools can estimate rested XP while a character is logged out ([#9](https://github.com/knightoftheoldcode/forever-logbook/issues/9)).
 - Gold and XP are no longer saved as 0 at logout; logout keeps the last values read during play ([#1](https://github.com/knightoftheoldcode/forever-logbook/issues/1)).
 - Surnames are saved as `surname`, not as the realm, and records are keyed `Name Surname`. Schema 2; schema 1 records move over on first load ([#3](https://github.com/knightoftheoldcode/forever-logbook/issues/3)).
