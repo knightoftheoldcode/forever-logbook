@@ -18,7 +18,7 @@
 -- /flog shows this character's summary; /flog help lists the rest.
 
 local ADDON = ...
-local SCHEMA = 1
+local SCHEMA = 2
 local KEEP = 500 -- rows kept per list; the oldest go first
 
 local frame = CreateFrame("Frame")
@@ -95,22 +95,56 @@ local function snapshot()
   char.updated = now()
 end
 
+-- WoW Forever characters have surnames and no realm: UnitFullName gives
+-- (name, surname) and GetRealmName gives "" (issue #3). A record is keyed
+-- "Name Surname", with "-Realm" added if a realm ever shows up.
+local function blank(value)
+  return value == nil or value == ""
+end
+
+local function characterKey(name, surname, realm)
+  local key = blank(surname) and name or (name .. " " .. surname)
+  return blank(realm) and key or (key .. "-" .. realm)
+end
+
+-- Schema 1 keyed records "Name-Surname" and saved the surname as `realm`.
+local function migrate(db)
+  if (db.schema or 1) >= 2 then
+    return
+  end
+  local moved = {}
+  for key, c in pairs(db.characters or {}) do
+    if c.name and not blank(c.realm) and key == c.name .. "-" .. c.realm then
+      c.surname, c.realm = c.realm, nil
+      moved[characterKey(c.name, c.surname, nil)] = c
+    else
+      moved[key] = c
+    end
+  end
+  db.characters = moved
+end
+
 local function setupCharacter()
   ForeverLogbookDB = ForeverLogbookDB or {}
   local db = ForeverLogbookDB
-  db.schema = SCHEMA
   db.characters = db.characters or {}
+  migrate(db)
+  db.schema = SCHEMA
 
-  local name, realm = UnitFullName("player")
-  realm = (realm and realm ~= "") and realm or GetRealmName()
-  local key = name .. "-" .. realm
+  local name, surname = UnitFullName("player")
+  local realm = GetRealmName and GetRealmName() or nil
+  if blank(realm) or realm == surname then
+    realm = nil
+  end
+  local key = characterKey(name, surname, realm)
   local _, class = UnitClass("player")
   local _, race = UnitRace("player")
   local faction = UnitFactionGroup("player")
 
   char = db.characters[key] or {}
   db.characters[key] = char
-  char.name, char.realm, char.class, char.race, char.faction = name, realm, class, race, faction
+  char.name, char.surname, char.realm = name, (not blank(surname)) and surname or nil, realm
+  char.class, char.race, char.faction = class, race, faction
   char.played = char.played or {}
   char.sessions = char.sessions or {}
   char.levels = char.levels or {}
@@ -189,7 +223,8 @@ end
 
 local function summary()
   local played = playedNow()
-  say(string.format("%s, level %d %s", char.name, char.level or 0, char.class or ""))
+  say(string.format("%s, level %d %s", char.surname and (char.name .. " " .. char.surname) or char.name,
+    char.level or 0, char.class or ""))
   if played then
     say("Played " .. duration(played) .. ", this level " .. duration((char.played.level or 0) + (played - char.played.total)))
   else

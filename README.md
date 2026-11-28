@@ -23,11 +23,12 @@ Nothing leaves your computer. The addon makes no network calls and talks to no o
 
 ## What it records
 
-Per character (`Name-Realm`), in the `ForeverLogbookDB` saved variable:
+Per character, in the `ForeverLogbookDB` saved variable. WoW Forever characters have a surname and no realm, so each record is keyed `Name Surname` (`Tricorius Moonblade`); if the game ever reports a realm, it's added as `Name Surname-Realm`.
 
 | Field | What |
 |---|---|
-| `name`, `realm`, `class`, `race`, `faction`, `level` | Who |
+| `name`, `surname`, `class`, `race`, `faction`, `level` | Who |
+| `realm` | Only when the game reports one (WoW Forever doesn't) |
 | `played` | `{total, level, at}`: the last /played answer in seconds (all time, this level) and when it came |
 | `xp` | `{current, max, rested}` |
 | `money` | Gold in copper |
@@ -37,7 +38,7 @@ Per character (`Name-Realm`), in the `ForeverLogbookDB` saved variable:
 | `deaths[]` | `{at, zone, level, dungeon}` |
 | `updated` | When the record last changed |
 
-Times are Unix seconds from your computer's clock. Each list keeps its newest 500 rows. The top level carries `schema = 1`; it only goes up when a change would break a reader.
+Times are Unix seconds from your computer's clock. Each list keeps its newest 500 rows. The top level carries `schema = 2`; it only goes up when a change would break a reader. Schema 1 (the first build) keyed records `Name-Surname` and saved the surname as `realm`; the addon moves such records to the new key the first time it loads.
 
 ## Reading it outside the game
 
