@@ -34,6 +34,11 @@ function CreateFrame(kind, _, _, template)
   function f:CreateFontString() return fontString() end
   function f:SetChecked(v) self.checked = v and true or false end
   function f:GetChecked() return self.checked end
+  function f:CreateTexture() return setmetatable({}, widget) end
+  function f:SetMinMaxValues(lo, hi) self.min, self.max = lo, hi end
+  function f:SetValue(v) self.value = v end
+  function f:Show() self.shown = true end
+  function f:Hide() self.shown = false end
   if kind == "CheckButton" then checkbuttons[#checkbuttons + 1] = f end
   function f:RegisterEvent(e) self.events[e] = true end
   function f:UnregisterEvent(e) self.events[e] = nil end
@@ -253,15 +258,28 @@ check("panel name", settingsPanel and settingsPanel.name, "Forever Logbook")
 local loginLines = 0
 for _, m in ipairs(chat) do if m:find("logging Tricorius Moonblade", 1, true) then loginLines = loginLines + 1 end end
 check("login line said at each login", loginLines, 2)
+state.xp, state.xpMax, state.rested = 3000, 7400, 900
+fire("PLAYER_XP_UPDATE")
+RAID_CLASS_COLORS = { WARRIOR = { r = 0.78, g = 0.61, b = 0.43, colorStr = "ffc79c6e" } }
 SlashCmdList.FOREVERLOGBOOK("options")
 check("/flog options opens the panel", settingsOpened, 42)
 local text = {}
-for _, fs in ipairs(fontstrings) do text[#text + 1] = fs.text or "" end
+for _, fs in ipairs(fontstrings) do text[#text + 1] = rawget(fs, "text") or "" end
 text = table.concat(text, "\n")
-check("panel shows the status", text:find("Logging Tricorius Moonblade. 3 characters", 1, true) ~= nil, true)
+check("panel shows the status", text:find("Logging Tricorius Moonblade · 3 characters", 1, true) ~= nil, true)
 check("panel shows the version", text:find("Version 1.0.0", 1, true) ~= nil, true)
 check("panel shows the last 7 days", text:find("Last 7 days", 1, true) ~= nil, true)
-check("panel lists other characters", text:find("Mauldrin Snuggleclaw, level 0", 1, true) ~= nil, true)
+local listed = false
+for _, row in ipairs(settingsPanel.report.rows) do
+  if row.name:find("Mauldrin Snuggleclaw", 1, true) and row.level == "Level 0" then listed = true end
+end
+check("panel lists other characters", listed, true)
+check("the character on is first, playing now", settingsPanel.report.rows[1].seen:find("playing now", 1, true) ~= nil, true)
+check("names in class colours", settingsPanel.report.name:find("|cffc79c6e", 1, true) == 1, true)
+check("panel shows the two stat columns", text:find("Played|r", 1, true) ~= nil and text:find("All time|r", 1, true) ~= nil, true)
+check("XP bar text", settingsPanel.report.xpText, "3,000 / 7,400 XP · 900 rested (12% of a level)")
+check("XP bar fill", rawget(settingsPanel.xp.bar, "value"), 3000)
+check("rested band past the XP", rawget(settingsPanel.xp, "value"), 3900)
 local greet = checkbuttons[1]
 check("login line box starts ticked", greet and greet:GetChecked(), true)
 greet:SetChecked(false)
@@ -269,7 +287,7 @@ greet.scripts.OnClick(greet)
 check("unticking saves the setting", ForeverLogbookDB.options.login_line, false)
 local restBox = checkbuttons[2]
 check("resting alerts box starts ticked", restBox and restBox:GetChecked(), true)
-check("panel says whether you're resting", text:find("Not resting: log out in an inn", 1, true) ~= nil, true)
+check("panel says whether you're resting", text:find("Not resting|r: log out in an inn", 1, true) ~= nil, true)
 restBox:SetChecked(false)
 restBox.scripts.OnClick(restBox)
 check("resting alerts setting saved", ForeverLogbookDB.options.resting_alerts, false)

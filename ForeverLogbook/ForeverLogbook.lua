@@ -299,108 +299,250 @@ local function version()
   return get and get(ADDON or "ForeverLogbook", "Version") or "?"
 end
 
--- The panel's text, built fresh each time it opens.
+-- The options page (#11), punched up (#14): a header, a character card with
+-- an XP bar, two stat columns and a scrolling list of every character.
+-- Everything is filled in fresh each time the page opens.
+
+local GOLD, GREY, GREEN, BLUE = "|cffffd100", "|cff9d9d9d", "|cff4cd964", "|cff9fd3ff"
+local ROW_HEIGHT, LIST_HEIGHT, WIDTH = 16, 150, 600
+
+local function plural(count, word)
+  return string.format("%d %s%s", count, word, count == 1 and "" or "s")
+end
+
+local function number(n)
+  local s = tostring(math.floor(n or 0))
+  local out = s:reverse():gsub("(%d%d%d)", "%1,"):reverse()
+  return (out:gsub("^,", ""))
+end
+
+local function classColour(class)
+  local c = RAID_CLASS_COLORS and class and RAID_CLASS_COLORS[class]
+  if not c then return "|cffffffff" end
+  if c.colorStr then return "|c" .. c.colorStr end
+  return string.format("|cff%02x%02x%02x", (c.r or 1) * 255, (c.g or 1) * 255, (c.b or 1) * 255)
+end
+
+local function coloured(c, text)
+  return classColour(c.class) .. text .. "|r"
+end
+
+-- The page's numbers, in the order the page shows them; tests read this too.
 local function report()
-  local db, lines = ForeverLogbookDB, {}
-  local function add(fmt, ...) lines[#lines + 1] = select("#", ...) > 0 and string.format(fmt, ...) or fmt end
-  local count = 0
-  for _ in pairs(db.characters) do count = count + 1 end
-  local status = string.format("Logging %s. %d character%s in the logbook. Version %s.",
-    fullName(char), count, count == 1 and "" or "s", version())
-
-  add("|cffffd100This character|r")
-  local race, class = UnitRace("player"), UnitClass("player") -- localized names, not the saved tokens
-  add("%s, level %d %s %s", fullName(char), char.level or 0, race or "", class or "")
-  local played = playedNow()
-  if played then
-    add("Played %s; this level %s", duration(played), duration((char.played.level or 0) + (played - char.played.total)))
-  else
-    add("Played time not known yet (/flog played asks)")
-  end
-  if session then add("This session %s", duration(now() - session.login)) end
-  add(IsResting() and "Resting now: logging out here earns rested XP at the full rate"
-    or "Not resting: log out in an inn or a city for full-rate rested XP")
-  if char.xp and char.xp.max and char.xp.max > 0 then
-    add("XP %d / %d; rested %d (%d%% of a level)%s", char.xp.current or 0, char.xp.max, char.xp.rested or 0,
-      math.floor(100 * (char.xp.rested or 0) / char.xp.max + 0.5), char.xp.resting and ", resting" or "")
-  end
-  local w = week(char)
-  add(" ")
-  add("|cffffd100Last 7 days|r")
-  add("%s played over %d session%s; %d level%s gained", duration(w.seconds), w.sessions, w.sessions == 1 and "" or "s",
-    w.levels, w.levels == 1 and "" or "s")
-  if w.gold then add("Gold %s%s", w.gold < 0 and "-" or "+", coins(w.gold)) end
-  add("%d dungeon visit%s, %d death%s", w.dungeons, w.dungeons == 1 and "" or "s", w.deaths, w.deaths == 1 and "" or "s")
-  add(" ")
-  add("|cffffd100All time|r")
-  local function n(count, word) return string.format("%d %s%s", count, word, count == 1 and "" or "s") end
-  add("%s, %s, %s, %s logged; gold %s", n(#char.sessions, "session"), n(#char.levels, "level-up"),
-    n(#char.dungeons, "dungeon visit"), n(#char.deaths, "death"), coins(char.money))
-
-  local all, total, gold = {}, 0, 0
+  local db = ForeverLogbookDB
+  local r = { count = 0, characters = {}, total = 0, gold = 0 }
   for _, c in pairs(db.characters) do
-    all[#all + 1] = c
-    total = total + (playedOf(c) or 0)
-    gold = gold + (c.money or 0)
+    r.count = r.count + 1
+    r.characters[#r.characters + 1] = c
+    r.total = r.total + (playedOf(c) or 0)
+    r.gold = r.gold + (c.money or 0)
   end
-  table.sort(all, function(a, b)
+  table.sort(r.characters, function(a, b)
     if a == char then return true elseif b == char then return false end
     return (a.updated or 0) > (b.updated or 0)
   end)
-  add(" ")
-  add("|cffffd100All characters|r  (%s played, %s gold)", duration(total), coins(gold))
-  for _, c in ipairs(all) do
-    local p = playedOf(c)
-    add("%s, level %d: %s played, %s", fullName(c), c.level or 0, p and duration(p) or "?",
-      c == char and "playing now" or ("last seen " .. ago(c.updated)))
+  r.status = string.format("%s●|r Logging %s · %s", GREEN, fullName(char), plural(r.count, "character"))
+  r.version = "Version " .. version()
+
+  local race, class = UnitRace("player"), UnitClass("player") -- localized names, not the saved tokens
+  r.name = coloured(char, fullName(char))
+  r.who = string.format("Level %d %s %s", char.level or 0, race or "", class or "")
+  r.resting = IsResting() and (BLUE .. "Resting|r: log out here for full-rate rested XP")
+    or (GREY .. "Not resting|r: log out in an inn or a city for full-rate rested XP")
+
+  local xp = char.xp
+  if xp and xp.max and xp.max > 0 then
+    r.xp = { current = xp.current or 0, max = xp.max, rested = xp.rested or 0 }
+    r.xpText = string.format("%s / %s XP · %s rested (%d%% of a level)", number(r.xp.current), number(xp.max),
+      number(r.xp.rested), math.floor(100 * r.xp.rested / xp.max + 0.5))
   end
-  return status, table.concat(lines, "\n")
+
+  local played, left = playedNow(), {}
+  left[#left + 1] = GOLD .. "Played|r"
+  if played then
+    left[#left + 1] = "Total " .. duration(played)
+    left[#left + 1] = "This level " .. duration((char.played.level or 0) + (played - char.played.total))
+  else
+    left[#left + 1] = GREY .. "Not known yet (/flog played asks)|r"
+  end
+  if session then left[#left + 1] = "This session " .. duration(now() - session.login) end
+  left[#left + 1] = " "
+  left[#left + 1] = GOLD .. "All time|r"
+  left[#left + 1] = plural(#char.sessions, "session") .. ", " .. plural(#char.levels, "level-up")
+  left[#left + 1] = plural(#char.dungeons, "dungeon visit") .. ", " .. plural(#char.deaths, "death")
+  left[#left + 1] = "Gold " .. coins(char.money)
+  r.left = table.concat(left, "\n")
+
+  local w, right = week(char), {}
+  right[#right + 1] = GOLD .. "Last 7 days|r"
+  right[#right + 1] = duration(w.seconds) .. " over " .. plural(w.sessions, "session")
+  right[#right + 1] = plural(w.levels, "level") .. " gained"
+  if w.gold then right[#right + 1] = "Gold " .. (w.gold < 0 and "-" or "+") .. coins(w.gold) end
+  right[#right + 1] = plural(w.dungeons, "dungeon visit") .. ", " .. plural(w.deaths, "death")
+  r.right = table.concat(right, "\n")
+
+  r.listTitle = string.format("%sAll characters|r  %s%s played · %s|r", GOLD, GREY, duration(r.total), coins(r.gold))
+  r.rows = {}
+  for _, c in ipairs(r.characters) do
+    local p = playedOf(c)
+    r.rows[#r.rows + 1] = {
+      name = coloured(c, fullName(c)),
+      level = "Level " .. (c.level or 0),
+      played = p and duration(p) or "?",
+      seen = c == char and (GREEN .. "playing now|r") or (GREY .. "last seen " .. ago(c.updated) .. "|r"),
+    }
+  end
+  return r
 end
 
 local panel, category
-local function refreshPanel()
-  if panel and char then
-    local status, body = report()
-    panel.status:SetText(status)
-    panel.body:SetText(body)
-    panel.greet:SetChecked(ForeverLogbookDB.options.login_line ~= false)
-    panel.rest:SetChecked(ForeverLogbookDB.options.resting_alerts ~= false)
+
+local function text(parent, font, justify)
+  local fs = parent:CreateFontString(nil, "ARTWORK", font or "GameFontHighlight")
+  fs:SetJustifyH(justify or "LEFT")
+  return fs
+end
+
+local function checkbox(parent, label, option)
+  local box = CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate")
+  local l = text(parent)
+  l:SetPoint("LEFT", box, "RIGHT", 2, 0)
+  l:SetText(label)
+  box:SetScript("OnClick", function(self)
+    ForeverLogbookDB.options[option] = self:GetChecked() and true or false
+  end)
+  box.option = option
+  return box
+end
+
+local function xpBar(parent)
+  -- Rested XP shows as a lighter band past the XP, like the game's own bar.
+  local back = CreateFrame("StatusBar", nil, parent)
+  back:SetSize(WIDTH, 16)
+  back:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+  back:SetStatusBarColor(0.0, 0.39, 0.88, 0.45)
+  local bg = back:CreateTexture(nil, "BACKGROUND")
+  bg:SetAllPoints()
+  bg:SetColorTexture(0, 0, 0, 0.5)
+  local bar = CreateFrame("StatusBar", nil, back)
+  bar:SetAllPoints()
+  bar:SetStatusBarTexture("Interface\\TargetingFrame\\UI-StatusBar")
+  bar:SetStatusBarColor(0.58, 0.0, 0.55)
+  back.label = text(bar, "GameFontHighlightSmall", "CENTER")
+  back.label:SetPoint("CENTER")
+  back.bar = bar
+  return back
+end
+
+local function listRow(parent, i)
+  local row = CreateFrame("Frame", nil, parent)
+  row:SetSize(WIDTH - 30, ROW_HEIGHT)
+  row:SetPoint("TOPLEFT", 0, -(i - 1) * ROW_HEIGHT)
+  row.name = text(row); row.name:SetPoint("LEFT", 4, 0)
+  row.level = text(row, "GameFontHighlightSmall"); row.level:SetPoint("LEFT", 230, 0)
+  row.played = text(row, "GameFontHighlightSmall"); row.played:SetPoint("LEFT", 300, 0)
+  row.seen = text(row, "GameFontHighlightSmall"); row.seen:SetPoint("LEFT", 400, 0)
+  if i % 2 == 0 then
+    local stripe = row:CreateTexture(nil, "BACKGROUND")
+    stripe:SetAllPoints()
+    stripe:SetColorTexture(1, 1, 1, 0.04)
   end
+  return row
+end
+
+local function refreshPanel()
+  if not (panel and char) then return end
+  local r = report()
+  panel.report = r
+  panel.status:SetText(r.status)
+  panel.version:SetText(r.version)
+  for _, box in ipairs(panel.boxes) do
+    box:SetChecked(ForeverLogbookDB.options[box.option] ~= false)
+  end
+  panel.charName:SetText(r.name)
+  panel.who:SetText(r.who)
+  panel.resting:SetText(r.resting)
+  if r.xp then
+    panel.xp:Show()
+    panel.xp:SetMinMaxValues(0, r.xp.max)
+    panel.xp:SetValue(math.min(r.xp.max, r.xp.current + r.xp.rested))
+    panel.xp.bar:SetMinMaxValues(0, r.xp.max)
+    panel.xp.bar:SetValue(r.xp.current)
+    panel.xp.label:SetText(r.xpText)
+  else
+    panel.xp:Hide()
+  end
+  panel.left:SetText(r.left)
+  panel.right:SetText(r.right)
+  panel.listTitle:SetText(r.listTitle)
+  for i, data in ipairs(r.rows) do
+    local row = panel.rows[i] or listRow(panel.list, i)
+    panel.rows[i] = row
+    row.name:SetText(data.name)
+    row.level:SetText(data.level)
+    row.played:SetText(data.played)
+    row.seen:SetText(data.seen)
+    row:Show()
+  end
+  for i = #r.rows + 1, #panel.rows do panel.rows[i]:Hide() end
+  panel.list:SetHeight(math.max(1, #r.rows * ROW_HEIGHT))
 end
 
 local function makePanel()
   if panel then return end
   panel = CreateFrame("Frame")
   panel.name = "Forever Logbook"
-  local title = panel:CreateFontString(nil, "ARTWORK", "GameFontNormalLarge")
-  title:SetPoint("TOPLEFT", 16, -16)
+  panel.rows, panel.boxes = {}, {}
+
+  local icon = panel:CreateTexture(nil, "ARTWORK")
+  icon:SetSize(36, 36)
+  icon:SetPoint("TOPLEFT", 16, -16)
+  icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
+  local title = text(panel, "GameFontNormalLarge")
+  title:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, -2)
   title:SetText("Forever Logbook")
-  panel.status = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-  panel.status:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -8)
-  panel.greet = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-  panel.greet:SetPoint("TOPLEFT", panel.status, "BOTTOMLEFT", -4, -8)
-  local label = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  label:SetPoint("LEFT", panel.greet, "RIGHT", 4, 0)
-  label:SetText("Say hello in chat a few seconds after login")
-  panel.greet:SetScript("OnClick", function(self)
-    ForeverLogbookDB.options.login_line = self:GetChecked() and true or false
-  end)
-  panel.rest = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
-  panel.rest:SetPoint("TOPLEFT", panel.greet, "BOTTOMLEFT", 0, -2)
-  local restLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  restLabel:SetPoint("LEFT", panel.rest, "RIGHT", 4, 0)
-  restLabel:SetText("Tell me when I start or stop resting (inns and cities)")
-  panel.rest:SetScript("OnClick", function(self)
-    ForeverLogbookDB.options.resting_alerts = self:GetChecked() and true or false
-  end)
-  panel.body = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  panel.body:SetPoint("TOPLEFT", panel.rest, "BOTTOMLEFT", 4, -12)
-  panel.body:SetWidth(580)
-  panel.body:SetJustifyH("LEFT")
-  panel.body:SetJustifyV("TOP")
+  panel.version = text(panel, "GameFontDisableSmall")
+  panel.version:SetPoint("LEFT", title, "RIGHT", 8, 0)
+  panel.status = text(panel, "GameFontHighlightSmall")
+  panel.status:SetPoint("TOPLEFT", title, "BOTTOMLEFT", 0, -6)
+
+  local greet = checkbox(panel, "Say hello in chat a few seconds after login", "login_line")
+  greet:SetPoint("TOPLEFT", icon, "BOTTOMLEFT", -4, -10)
+  local rest = checkbox(panel, "Tell me when I start or stop resting (inns and cities)", "resting_alerts")
+  rest:SetPoint("TOPLEFT", greet, "BOTTOMLEFT", 0, 2)
+  panel.boxes = { greet, rest }
+  panel.greet, panel.rest = greet, rest
+
+  panel.charName = text(panel, "GameFontNormalLarge")
+  panel.charName:SetPoint("TOPLEFT", rest, "BOTTOMLEFT", 4, -14)
+  panel.who = text(panel, "GameFontHighlightSmall")
+  panel.who:SetPoint("LEFT", panel.charName, "RIGHT", 8, 0)
+  panel.resting = text(panel, "GameFontHighlightSmall")
+  panel.resting:SetPoint("TOPLEFT", panel.charName, "BOTTOMLEFT", 0, -4)
+  panel.xp = xpBar(panel)
+  panel.xp:SetPoint("TOPLEFT", panel.resting, "BOTTOMLEFT", 0, -8)
+
+  panel.left = text(panel)
+  panel.left:SetPoint("TOPLEFT", panel.xp, "BOTTOMLEFT", 0, -12)
+  panel.left:SetWidth(WIDTH / 2 - 10)
+  panel.left:SetJustifyV("TOP")
+  panel.right = text(panel)
+  panel.right:SetPoint("TOPLEFT", panel.xp, "BOTTOMLEFT", WIDTH / 2, -12)
+  panel.right:SetWidth(WIDTH / 2 - 10)
+  panel.right:SetJustifyV("TOP")
+
+  panel.listTitle = text(panel)
+  panel.listTitle:SetPoint("TOPLEFT", panel.xp, "BOTTOMLEFT", 0, -150)
+  local scroll = CreateFrame("ScrollFrame", nil, panel, "UIPanelScrollFrameTemplate")
+  scroll:SetPoint("TOPLEFT", panel.listTitle, "BOTTOMLEFT", 0, -6)
+  scroll:SetSize(WIDTH - 24, LIST_HEIGHT)
+  panel.list = CreateFrame("Frame", nil, scroll)
+  panel.list:SetSize(WIDTH - 30, 1)
+  scroll:SetScrollChild(panel.list)
+
   panel:SetScript("OnShow", refreshPanel)
   if Settings and Settings.RegisterCanvasLayoutCategory then
-    category = Settings.RegisterCanvasLayoutCategory(panel, panel.name)
+    category = Settings.RegisterCanvasLayoutCategory(panel, "Forever Logbook")
     Settings.RegisterAddOnCategory(category)
   elseif InterfaceOptions_AddCategory then
     InterfaceOptions_AddCategory(panel)
