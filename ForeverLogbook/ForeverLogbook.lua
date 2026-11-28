@@ -225,6 +225,10 @@ local function summary()
   if session then
     say("This session " .. duration(now() - session.login))
   end
+  -- Resting right now, and how much rested XP is banked (#13).
+  local rested = char.xp and char.xp.max and char.xp.max > 0
+    and string.format(" (%d%% of a level banked)", math.floor(100 * (char.xp.rested or 0) / char.xp.max + 0.5)) or ""
+  say((IsResting() and "Resting now: log out here for full-rate rested XP" or "Not resting") .. rested)
   local last = char.levels[#char.levels]
   if last then
     say(string.format("Last level-up: %d, %s, in %s", last.level, date("%Y-%m-%d %H:%M", last.at), last.zone or "?"))

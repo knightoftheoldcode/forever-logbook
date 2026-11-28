@@ -206,6 +206,9 @@ check("dungeon level at the end", c.dungeons[1].level_end, 15)
 -- Slash command output.
 SlashCmdList.FOREVERLOGBOOK("")
 check("summary printed", #chat >= 4, true)
+local saysResting = false
+for _, m in ipairs(chat) do if m:find("Not resting (", 1, true) then saysResting = true end end
+check("/flog says whether you're resting", saysResting, true)
 SlashCmdList.FOREVERLOGBOOK("dungeons")
 check("dungeon list mentions the run", chat[#chat]:find("Hall of Thanes", 1, true) ~= nil, true)
 

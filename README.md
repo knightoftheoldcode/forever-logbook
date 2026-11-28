@@ -16,7 +16,7 @@ Nothing leaves your computer. The addon makes no network calls and talks to no o
 
 | Command | What it does |
 |---|---|
-| `/flog` | This character's summary: played time (total and this level), this session, the last level-up, and how much is logged |
+| `/flog` | This character's summary: played time (total and this level), this session, whether you're resting and how much rested XP is banked, the last level-up, and how much is logged |
 | `/flog options` | Open the Forever Logbook page in Options > AddOns: this character's stats (played, this session, XP and rested XP, the last 7 days, all-time counts), every character with level, played time and when it was last seen, and the login line setting. `/flog stats` does the same |
 | `/flog played` | Ask the server for a fresh /played (it prints in chat as usual) |
 | `/flog dungeons` | The last five dungeon visits |
