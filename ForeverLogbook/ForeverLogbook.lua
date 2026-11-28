@@ -17,7 +17,6 @@
 --
 -- /flog shows this character's summary; /flog help lists the rest.
 
-local ADDON = ...
 local SCHEMA = 2
 local KEEP = 500 -- rows kept per list; the oldest go first
 
@@ -25,7 +24,8 @@ local frame = CreateFrame("Frame")
 local char -- this character's record
 local session -- the open session row
 local dungeon -- the open dungeon row, if inside an instance
-local quiet = 0 -- /played replies to swallow from the chat frame
+local muted -- chat frames not hearing /played while our request is out
+local muteToken = 0
 
 local function now()
   return time()
@@ -47,25 +47,43 @@ local function zone()
   return (z and z ~= "") and z or (GetZoneText and GetZoneText() or "")
 end
 
--- /played without the chat lines. The reply arrives as TIME_PLAYED_MSG;
--- the chat frame prints it through ChatFrame_DisplayTimePlayed, which we
--- skip while one of our own requests is outstanding.
-local function hookPlayedDisplay()
-  if type(ChatFrame_DisplayTimePlayed) ~= "function" then
-    return
-  end
-  local original = ChatFrame_DisplayTimePlayed
-  ChatFrame_DisplayTimePlayed = function(...)
-    if quiet > 0 then
-      quiet = quiet - 1
-      return
+-- /played without the chat lines (issue #4). The reply arrives as the
+-- TIME_PLAYED_MSG event, and each chat window that listens for it prints
+-- it. How it prints differs between clients, so rather than hook that,
+-- the chat windows stop listening while our own request is out and start
+-- again once the reply has passed (or after 10 seconds if none comes).
+-- Only chat windows are touched: other addons still get the event, and a
+-- /played the player types prints as usual.
+local function chatFrames()
+  local list = {}
+  for i = 1, (NUM_CHAT_WINDOWS or 10) do
+    local f = _G["ChatFrame" .. i]
+    if f and f.IsEventRegistered and f:IsEventRegistered("TIME_PLAYED_MSG") then
+      list[#list + 1] = f
     end
-    return original(...)
+  end
+  return list
+end
+
+local function unmute(token)
+  if muted and (token == nil or token == muteToken) then
+    for _, f in ipairs(muted) do
+      f:RegisterEvent("TIME_PLAYED_MSG")
+    end
+    muted = nil
   end
 end
 
 local function requestPlayed()
-  quiet = quiet + 1
+  if not muted then
+    muted = chatFrames()
+    for _, f in ipairs(muted) do
+      f:UnregisterEvent("TIME_PLAYED_MSG")
+    end
+    muteToken = muteToken + 1
+    local token = muteToken
+    C_Timer.After(10, function() unmute(token) end)
+  end
   RequestTimePlayed()
 end
 
@@ -265,11 +283,7 @@ SlashCmdList.FOREVERLOGBOOK = function(msg)
 end
 
 frame:SetScript("OnEvent", function(_, event, ...)
-  if event == "ADDON_LOADED" then
-    if ... == ADDON then
-      hookPlayedDisplay()
-    end
-  elseif event == "PLAYER_LOGIN" then
+  if event == "PLAYER_LOGIN" then
     setupCharacter()
     startSession()
     -- Give the client a moment; the server answers /played after login.
@@ -278,6 +292,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
     return
   elseif event == "TIME_PLAYED_MSG" then
     local total, thisLevel = ...
+    -- Let the chat windows listen again once this event has gone by.
+    C_Timer.After(0, function() unmute() end)
     char.played.total, char.played.level, char.played.at = total, thisLevel, now()
     if session and not session.played_start then
       session.played_start = total
@@ -303,7 +319,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
   end
 end)
 
-for _, e in ipairs({ "ADDON_LOADED", "PLAYER_LOGIN", "TIME_PLAYED_MSG", "PLAYER_LEVEL_UP", "PLAYER_XP_UPDATE",
+for _, e in ipairs({ "PLAYER_LOGIN", "TIME_PLAYED_MSG", "PLAYER_LEVEL_UP", "PLAYER_XP_UPDATE",
   "UPDATE_EXHAUSTION", "PLAYER_MONEY", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_DEAD",
   "PLAYER_LOGOUT" }) do
   frame:RegisterEvent(e)
