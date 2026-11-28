@@ -78,14 +78,20 @@ local function playedNow()
   return p.total + math.max(0, now() - (p.at or now()))
 end
 
+-- Read level, gold and XP from the game. Never called at logout: by then
+-- the client answers 0 for gold and XP (issue #1), so logout uses the last
+-- values read during play.
 local function snapshot()
   char.level = UnitLevel("player")
   char.money = GetMoney()
-  char.xp = {
-    current = UnitXP("player"),
-    max = UnitXPMax("player"),
-    rested = GetXPExhaustion() or 0,
-  }
+  local max = UnitXPMax("player")
+  if max and max > 0 then -- 0 means the client isn't ready to say
+    char.xp = {
+      current = UnitXP("player"),
+      max = max,
+      rested = GetXPExhaustion() or 0,
+    }
+  end
   char.updated = now()
 end
 
@@ -161,7 +167,7 @@ local function closeSession()
   if not session then
     return
   end
-  snapshot()
+  char.updated = now()
   session.logout = now()
   session.level_end = char.level
   session.money_end = char.money

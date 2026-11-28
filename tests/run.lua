@@ -127,14 +127,20 @@ check("summary printed", #chat >= 4, true)
 SlashCmdList.FOREVERLOGBOOK("dungeons")
 check("dungeon list mentions the run", chat[#chat]:find("Hall of Thanes", 1, true) ~= nil, true)
 
--- Logout.
+-- Logout. By PLAYER_LOGOUT the real client answers 0 for gold and XP
+-- (issue #1), so the fake does too.
 clock = clock + 60
+state.xp, state.xpMax, state.rested, state.money = 0, 0, 0, 0
 fire("PLAYER_LOGOUT")
 local s = c.sessions[1]
 check("session logout", s.logout, clock)
 check("session level_end", s.level_end, 15)
 check("session played_end", s.played_end, 38400 + 660)
 check("session zone", s.zone, "Dun Morogh")
+check("gold kept at logout", s.money_end, 15000)
+check("character gold kept at logout", c.money, 15000)
+check("XP kept at logout", c.xp.current, 3000)
+check("XP max kept at logout", c.xp.max, 7400)
 
 -- Second login on the same character keeps history.
 clock = clock + 3600
