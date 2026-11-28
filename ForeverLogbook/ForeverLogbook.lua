@@ -73,6 +73,9 @@ local function snapshot()
       current = UnitXP("player"),
       max = max,
       rested = GetXPExhaustion() or 0,
+      -- In an inn or capital: rested XP grows about 4x faster offline (#9).
+      resting = IsResting() and true or false,
+      at = now(),
     }
   end
   char.updated = now()
@@ -278,7 +281,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
     if played then
       char.played.total, char.played.level, char.played.at = played, 0, now()
     end
-  elseif event == "PLAYER_XP_UPDATE" or event == "UPDATE_EXHAUSTION" or event == "PLAYER_MONEY" then
+  elseif event == "PLAYER_XP_UPDATE" or event == "UPDATE_EXHAUSTION" or event == "PLAYER_MONEY"
+    or event == "PLAYER_UPDATE_RESTING" then
     snapshot()
   elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
     checkInstance()
@@ -292,6 +296,6 @@ end)
 
 for _, e in ipairs({ "PLAYER_LOGIN", "TIME_PLAYED_MSG", "PLAYER_LEVEL_UP", "PLAYER_XP_UPDATE",
   "UPDATE_EXHAUSTION", "PLAYER_MONEY", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_DEAD",
-  "PLAYER_LOGOUT" }) do
+  "PLAYER_UPDATE_RESTING", "PLAYER_LOGOUT" }) do
   frame:RegisterEvent(e)
 end

@@ -8,7 +8,7 @@ local clock = 1800000000
 local state = {
   -- WoW Forever: a surname where the realm would be, and no realm (#3).
   name = "Tricorius", surname = "Moonblade", realm = "", class = "WARRIOR", race = "Dwarf", faction = "Alliance",
-  level = 14, xp = 1200, xpMax = 7400, rested = 900, money = 12345,
+  level = 14, xp = 1200, xpMax = 7400, rested = 900, money = 12345, resting = false,
   zone = "Elwynn Forest", inside = false, instance = nil,
 }
 local frames, timers, chat, playedRequests = {}, {}, {}, 0
@@ -38,6 +38,7 @@ function UnitLevel() return state.level end
 function UnitXP() return state.xp end
 function UnitXPMax() return state.xpMax end
 function GetXPExhaustion() return state.rested end
+function IsResting() return state.resting end
 function GetMoney() return state.money end
 function GetRealZoneText() return state.zone end
 function IsInInstance() return state.inside, state.inside and "party" or "none" end
@@ -125,6 +126,16 @@ state.xp, state.money = 3000, 15000
 fire("PLAYER_XP_UPDATE"); fire("PLAYER_MONEY")
 check("xp tracked", c.xp.current, 3000)
 check("money tracked", c.money, 15000)
+check("not resting in the open", c.xp.resting, false)
+check("xp read time", c.xp.at, clock)
+
+-- Into an inn: resting is saved with the time (#9).
+state.resting = true
+fire("PLAYER_UPDATE_RESTING")
+check("resting in an inn", c.xp.resting, true)
+check("resting read time", c.xp.at, clock)
+state.resting = false
+fire("PLAYER_UPDATE_RESTING")
 
 -- A dungeon run with a death inside.
 state.inside, state.instance, state.zone = true, "Hall of Thanes", "Hall of Thanes"

@@ -30,7 +30,7 @@ Per character, in the `ForeverLogbookDB` saved variable. WoW Forever characters 
 | `name`, `surname`, `class`, `race`, `faction`, `level` | Who |
 | `realm` | Only when the game reports one (WoW Forever doesn't) |
 | `played` | `{total, level, at}`: played seconds (all time, this level) as of `at`: the last /played answer, or the estimate taken at a level-up |
-| `xp` | `{current, max, rested}` |
+| `xp` | `{current, max, rested, resting, at}`: `rested` is the rested XP bonus left; `resting` is true in an inn or capital, where rested XP grows about four times faster while logged out; `at` is when these were read (the last read during play, never at logout) |
 | `money` | Gold in copper |
 | `sessions[]` | `{login, logout, level_start, level_end, money_start, money_end, played_start, played_end, zone}` |
 | `levels[]` | `{level, at, zone, played}` (`played` is estimated from the clock at the level-up; the addon doesn't ask the server mid-play) |
