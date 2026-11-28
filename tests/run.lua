@@ -6,7 +6,8 @@
 
 local clock = 1800000000
 local state = {
-  name = "Tricorius", realm = "Forever", class = "WARRIOR", race = "Dwarf", faction = "Alliance",
+  -- WoW Forever: a surname where the realm would be, and no realm (#3).
+  name = "Tricorius", surname = "Moonblade", realm = "", class = "WARRIOR", race = "Dwarf", faction = "Alliance",
   level = 14, xp = 1200, xpMax = 7400, rested = 900, money = 12345,
   zone = "Elwynn Forest", inside = false, instance = nil,
 }
@@ -26,7 +27,7 @@ end
 C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
 DEFAULT_CHAT_FRAME = { AddMessage = function(_, msg) chat[#chat + 1] = msg end }
 SlashCmdList = {}
-function UnitFullName() return state.name, state.realm end
+function UnitFullName() return state.name, state.surname end
 function GetRealmName() return state.realm end
 function UnitClass() return "Warrior", state.class end
 function UnitRace() return state.race, state.race end
@@ -73,6 +74,13 @@ end
 local chunk = assert(loadfile("ForeverLogbook/ForeverLogbook.lua"))
 chunk("ForeverLogbook", {})
 
+-- A saved file from schema 1, which keyed records "Name-Surname" and saved
+-- the surname as the realm.
+ForeverLogbookDB = { schema = 1, characters = {
+  ["Mauldrin-Snuggleclaw"] = { name = "Mauldrin", realm = "Snuggleclaw", class = "DRUID",
+    sessions = { { login = 1, logout = 2 } }, levels = {}, dungeons = {}, deaths = {}, played = {} },
+} }
+
 -- First login.
 fire("ADDON_LOADED", "ForeverLogbook")
 fire("PLAYER_LOGIN")
@@ -85,8 +93,17 @@ check("our /played reply kept out of chat", printedPlayed, 0)
 ChatFrame_DisplayTimePlayed(36000, 1800) -- the player typing /played
 check("a /played the player typed still prints", printedPlayed, 1)
 
-local c = ForeverLogbookDB.characters["Tricorius-Forever"]
-check("schema", ForeverLogbookDB.schema, 1)
+local c = ForeverLogbookDB.characters["Tricorius Moonblade"]
+check("keyed by name and surname", c ~= nil, true)
+check("schema", ForeverLogbookDB.schema, 2)
+check("surname", c.surname, "Moonblade")
+check("no realm saved when the game has none", c.realm, nil)
+local m = ForeverLogbookDB.characters["Mauldrin Snuggleclaw"]
+check("schema 1 record moved to the new key", m ~= nil, true)
+check("old key gone", ForeverLogbookDB.characters["Mauldrin-Snuggleclaw"], nil)
+check("migrated surname", m and m.surname, "Snuggleclaw")
+check("migrated realm cleared", m and m.realm, nil)
+check("migrated history kept", m and #m.sessions, 1)
 check("class", c.class, "WARRIOR")
 check("played total", c.played.total, 36000)
 check("session played_start", c.sessions[1].played_start, 36000)
@@ -147,6 +164,13 @@ clock = clock + 3600
 fire("PLAYER_LOGIN")
 check("second session row", #c.sessions, 2)
 check("history kept", #c.levels, 1)
+
+-- A realm, if the game ever gives one, joins the key.
+state.realm = "Elune"
+fire("PLAYER_LOGIN")
+local r = ForeverLogbookDB.characters["Tricorius Moonblade-Elune"]
+check("realm in the key when there is one", r and r.realm, "Elune")
+c = r
 
 -- Lists stay capped.
 for _ = 1, 510 do fire("PLAYER_DEAD") end
