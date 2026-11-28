@@ -97,15 +97,13 @@ ForeverLogbookDB = { schema = 1, characters = {
 fire("ADDON_LOADED", "ForeverLogbook")
 fire("PLAYER_LOGIN")
 fire("PLAYER_ENTERING_WORLD")
-check("no /played asked before the timer", playedRequests, 0)
-runTimers()
-check("/played asked once after login", playedRequests, 1)
+-- WoW Forever prints /played at every login on its own (#7).
 playedReply(36000, 1800)
-check("our /played reply kept out of chat", printedPlayed, 0)
-check("other addons still hear it", otherAddonHeard, 1)
 runTimers()
-playedReply(36000, 1800) -- the player typing /played
-check("a /played the player typed prints in both chat windows", printedPlayed, 2)
+check("the game's login /played is used, nothing asked", playedRequests, 0)
+check("the login /played prints as usual", printedPlayed, 2)
+check("other addons hear it", otherAddonHeard, 1)
+check("chat windows never unregistered", ChatFrame1:IsEventRegistered("TIME_PLAYED_MSG"), true)
 
 local c = ForeverLogbookDB.characters["Tricorius Moonblade"]
 check("keyed by name and surname", c ~= nil, true)
@@ -143,11 +141,9 @@ fire("PLAYER_LEVEL_UP", 15)
 check("level-up logged", c.levels[1].level, 15)
 check("level-up zone", c.levels[1].zone, "Hall of Thanes")
 runTimers()
-check("/played asked after the level-up", playedRequests, 2)
-playedReply(38400, 0)
-check("level-up gets /played", c.levels[1].played, 38400)
-check("the level-up /played stays out of chat", printedPlayed, 2)
-runTimers()
+check("nothing asked at a level-up", playedRequests, 0)
+check("level-up gets the estimated /played", c.levels[1].played, 38400)
+check("nothing printed at a level-up", printedPlayed, 2)
 clock = clock + 600
 state.inside, state.instance, state.zone = false, nil, "Dun Morogh"
 fire("ZONE_CHANGED_NEW_AREA")
@@ -160,12 +156,9 @@ check("summary printed", #chat >= 4, true)
 SlashCmdList.FOREVERLOGBOOK("dungeons")
 check("dungeon list mentions the run", chat[#chat]:find("Hall of Thanes", 1, true) ~= nil, true)
 
--- A request the server never answers: chat windows listen again after 10 s.
+-- /flog played asks the server; the answer prints, since the player asked.
 SlashCmdList.FOREVERLOGBOOK("played")
-check("chat muted while the request is out", ChatFrame1:IsEventRegistered("TIME_PLAYED_MSG"), false)
-runTimers()
-check("chat listening again after the timeout", ChatFrame1:IsEventRegistered("TIME_PLAYED_MSG"), true)
-check("second chat window too", ChatFrame2:IsEventRegistered("TIME_PLAYED_MSG"), true)
+check("/flog played asks", playedRequests, 1)
 
 -- Logout. By PLAYER_LOGOUT the real client answers 0 for gold and XP
 -- (issue #1), so the fake does too.
@@ -186,6 +179,9 @@ check("XP max kept at logout", c.xp.max, 7400)
 clock = clock + 3600
 fire("PLAYER_LOGIN")
 check("second session row", #c.sessions, 2)
+-- No login /played from the game this time: the addon asks after 15 s.
+runTimers()
+check("asks when the game's login /played doesn't come", playedRequests, 2)
 check("history kept", #c.levels, 1)
 
 -- A realm, if the game ever gives one, joins the key.

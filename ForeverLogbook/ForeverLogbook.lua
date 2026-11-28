@@ -1,8 +1,8 @@
 -- Forever Logbook: a quiet logbook for every character in WoW Forever.
 --
 -- It records, per character, into the ForeverLogbookDB saved variable:
---   played    /played totals (all time and this level), asked for quietly
---             at login and after each level-up
+--   played    /played totals (all time and this level), from the game's
+--             own /played at login, estimated from the clock in between
 --   sessions  one row per login: start and end time, level, played time
 --             and gold at each end, and the zone you logged out in
 --   levels    one row per level-up: when, where, and /played at that moment
@@ -24,8 +24,6 @@ local frame = CreateFrame("Frame")
 local char -- this character's record
 local session -- the open session row
 local dungeon -- the open dungeon row, if inside an instance
-local muted -- chat frames not hearing /played while our request is out
-local muteToken = 0
 
 local function now()
   return time()
@@ -47,46 +45,13 @@ local function zone()
   return (z and z ~= "") and z or (GetZoneText and GetZoneText() or "")
 end
 
--- /played without the chat lines (issue #4). The reply arrives as the
--- TIME_PLAYED_MSG event, and each chat window that listens for it prints
--- it. How it prints differs between clients, so rather than hook that,
--- the chat windows stop listening while our own request is out and start
--- again once the reply has passed (or after 10 seconds if none comes).
--- Only chat windows are touched: other addons still get the event, and a
--- /played the player types prints as usual.
-local function chatFrames()
-  local list = {}
-  for i = 1, (NUM_CHAT_WINDOWS or 10) do
-    local f = _G["ChatFrame" .. i]
-    if f and f.IsEventRegistered and f:IsEventRegistered("TIME_PLAYED_MSG") then
-      list[#list + 1] = f
-    end
-  end
-  return list
-end
-
-local function unmute(token)
-  if muted and (token == nil or token == muteToken) then
-    for _, f in ipairs(muted) do
-      f:RegisterEvent("TIME_PLAYED_MSG")
-    end
-    muted = nil
-  end
-end
-
+-- The addon never touches chat (issue #7). WoW Forever prints /played at
+-- every login and the addon reads that reply (TIME_PLAYED_MSG); it asks
+-- the server itself only when no reply has come 15 seconds after login,
+-- or when the player types /flog played. Either way the answer prints.
 local function requestPlayed()
-  if not muted then
-    muted = chatFrames()
-    for _, f in ipairs(muted) do
-      f:UnregisterEvent("TIME_PLAYED_MSG")
-    end
-    muteToken = muteToken + 1
-    local token = muteToken
-    C_Timer.After(10, function() unmute(token) end)
-  end
   RequestTimePlayed()
 end
-
 -- Played time right now: the last /played answer plus the time since.
 local function playedNow()
   local p = char and char.played
@@ -286,27 +251,33 @@ frame:SetScript("OnEvent", function(_, event, ...)
   if event == "PLAYER_LOGIN" then
     setupCharacter()
     startSession()
-    -- Give the client a moment; the server answers /played after login.
-    C_Timer.After(3, requestPlayed)
+    -- The game's own login /played usually arrives first; ask only if not.
+    C_Timer.After(15, function()
+      if session and not session.played_start then
+        requestPlayed()
+      end
+    end)
   elseif not char then
     return
   elseif event == "TIME_PLAYED_MSG" then
     local total, thisLevel = ...
-    -- Let the chat windows listen again once this event has gone by.
-    C_Timer.After(0, function() unmute() end)
     char.played.total, char.played.level, char.played.at = total, thisLevel, now()
     if session and not session.played_start then
       session.played_start = total
     end
     local last = char.levels[#char.levels]
-    if last and not last.played and now() - last.at < 120 then
+    if last and now() - last.at < 120 then -- a real answer beats the estimate
       last.played = total
     end
   elseif event == "PLAYER_LEVEL_UP" then
     local level = ...
-    push(char.levels, { level = level, at = now(), zone = zone() })
+    -- Estimate /played instead of asking, so nothing prints mid-play.
+    local played = playedNow()
+    push(char.levels, { level = level, at = now(), zone = zone(), played = played })
     char.level = level
-    C_Timer.After(2, requestPlayed)
+    if played then
+      char.played.total, char.played.level, char.played.at = played, 0, now()
+    end
   elseif event == "PLAYER_XP_UPDATE" or event == "UPDATE_EXHAUSTION" or event == "PLAYER_MONEY" then
     snapshot()
   elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
