@@ -1,0 +1,150 @@
+-- Runs ForeverLogbook.lua against a small fake WoW API and plays through a
+-- session: login, /played, XP and gold, a dungeon, a death, a level-up and
+-- logout. Then a second login on the same character. Fails loudly on any
+-- wrong value. Run from the repo root with Lua 5.1 (WoW's version):
+--   lua5.1 tests/run.lua
+
+local clock = 1800000000
+local state = {
+  name = "Tricorius", realm = "Forever", class = "WARRIOR", race = "Dwarf", faction = "Alliance",
+  level = 14, xp = 1200, xpMax = 7400, rested = 900, money = 12345,
+  zone = "Elwynn Forest", inside = false, instance = nil,
+}
+local frames, timers, chat, playedRequests = {}, {}, {}, 0
+
+function time() return clock end
+function date(fmt, t) return os.date(fmt, t) end
+function strlower(s) return string.lower(s) end
+function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
+function CreateFrame()
+  local f = { events = {} }
+  function f:SetScript(_, fn) self.handler = fn end
+  function f:RegisterEvent(e) self.events[e] = true end
+  frames[#frames + 1] = f
+  return f
+end
+C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+DEFAULT_CHAT_FRAME = { AddMessage = function(_, msg) chat[#chat + 1] = msg end }
+SlashCmdList = {}
+function UnitFullName() return state.name, state.realm end
+function GetRealmName() return state.realm end
+function UnitClass() return "Warrior", state.class end
+function UnitRace() return state.race, state.race end
+function UnitFactionGroup() return state.faction end
+function UnitLevel() return state.level end
+function UnitXP() return state.xp end
+function UnitXPMax() return state.xpMax end
+function GetXPExhaustion() return state.rested end
+function GetMoney() return state.money end
+function GetRealZoneText() return state.zone end
+function IsInInstance() return state.inside, state.inside and "party" or "none" end
+function GetInstanceInfo() return state.instance, "party", 1, "Normal", 5, 0, false, 9001 end
+function GetNumGroupMembers() return 2 end
+function RequestTimePlayed() playedRequests = playedRequests + 1 end
+-- The chat frame's /played printer, which the addon wraps.
+local printedPlayed = 0
+function ChatFrame_DisplayTimePlayed() printedPlayed = printedPlayed + 1 end
+
+local function fire(event, ...)
+  for _, f in ipairs(frames) do
+    if f.events[event] then f.handler(f, event, ...) end
+  end
+end
+local function runTimers()
+  local t = timers; timers = {}
+  for _, fn in ipairs(t) do fn() end
+end
+-- What the client does with a /played reply: fire the event, then print it.
+local function playedReply(total, level)
+  fire("TIME_PLAYED_MSG", total, level)
+  ChatFrame_DisplayTimePlayed(total, level)
+end
+local failures = 0
+local function check(label, got, want)
+  if got ~= want then
+    failures = failures + 1
+    print(("FAIL %s: got %s, want %s"):format(label, tostring(got), tostring(want)))
+  else
+    print("ok   " .. label)
+  end
+end
+
+-- Load the addon the way the client does: the file gets (name, namespace).
+local chunk = assert(loadfile("ForeverLogbook/ForeverLogbook.lua"))
+chunk("ForeverLogbook", {})
+
+-- First login.
+fire("ADDON_LOADED", "ForeverLogbook")
+fire("PLAYER_LOGIN")
+fire("PLAYER_ENTERING_WORLD")
+check("no /played asked before the timer", playedRequests, 0)
+runTimers()
+check("/played asked once after login", playedRequests, 1)
+playedReply(36000, 1800)
+check("our /played reply kept out of chat", printedPlayed, 0)
+ChatFrame_DisplayTimePlayed(36000, 1800) -- the player typing /played
+check("a /played the player typed still prints", printedPlayed, 1)
+
+local c = ForeverLogbookDB.characters["Tricorius-Forever"]
+check("schema", ForeverLogbookDB.schema, 1)
+check("class", c.class, "WARRIOR")
+check("played total", c.played.total, 36000)
+check("session played_start", c.sessions[1].played_start, 36000)
+
+clock = clock + 600
+state.xp, state.money = 3000, 15000
+fire("PLAYER_XP_UPDATE"); fire("PLAYER_MONEY")
+check("xp tracked", c.xp.current, 3000)
+check("money tracked", c.money, 15000)
+
+-- A dungeon run with a death inside.
+state.inside, state.instance, state.zone = true, "Hall of Thanes", "Hall of Thanes"
+fire("ZONE_CHANGED_NEW_AREA")
+fire("ZONE_CHANGED_NEW_AREA") -- moving between areas inside doesn't open a second row
+check("one dungeon row", #c.dungeons, 1)
+check("dungeon name", c.dungeons[1].name, "Hall of Thanes")
+clock = clock + 300
+fire("PLAYER_DEAD")
+check("death logged in the dungeon", c.deaths[1].dungeon, "Hall of Thanes")
+clock = clock + 1500
+state.level = 15
+fire("PLAYER_LEVEL_UP", 15)
+check("level-up logged", c.levels[1].level, 15)
+check("level-up zone", c.levels[1].zone, "Hall of Thanes")
+runTimers()
+check("/played asked after the level-up", playedRequests, 2)
+playedReply(38400, 0)
+check("level-up gets /played", c.levels[1].played, 38400)
+clock = clock + 600
+state.inside, state.instance, state.zone = false, nil, "Dun Morogh"
+fire("ZONE_CHANGED_NEW_AREA")
+check("dungeon closed on leaving", c.dungeons[1].left, clock)
+check("dungeon level at the end", c.dungeons[1].level_end, 15)
+
+-- Slash command output.
+SlashCmdList.FOREVERLOGBOOK("")
+check("summary printed", #chat >= 4, true)
+SlashCmdList.FOREVERLOGBOOK("dungeons")
+check("dungeon list mentions the run", chat[#chat]:find("Hall of Thanes", 1, true) ~= nil, true)
+
+-- Logout.
+clock = clock + 60
+fire("PLAYER_LOGOUT")
+local s = c.sessions[1]
+check("session logout", s.logout, clock)
+check("session level_end", s.level_end, 15)
+check("session played_end", s.played_end, 38400 + 660)
+check("session zone", s.zone, "Dun Morogh")
+
+-- Second login on the same character keeps history.
+clock = clock + 3600
+fire("PLAYER_LOGIN")
+check("second session row", #c.sessions, 2)
+check("history kept", #c.levels, 1)
+
+-- Lists stay capped.
+for _ = 1, 510 do fire("PLAYER_DEAD") end
+check("deaths capped at 500", #c.deaths, 500)
+
+print(failures == 0 and "all passed" or (failures .. " failed"))
+os.exit(failures == 0 and 0 or 1)

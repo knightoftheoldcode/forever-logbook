@@ -1,0 +1,71 @@
+# Forever Logbook
+
+A quiet logbook for every character in WoW Forever. It notes your /played time, each play session, every level-up, your dungeon runs and deaths, and your latest XP and gold. Solo, duo or with a group.
+
+It has no window and no chat spam. It writes everything to its saved-variables file, where you can read it with `/flog` in game, or with your own tools outside the game: a spreadsheet, a script, a desktop widget. That last part is why it exists: other journal addons show your history inside WoW, and this one keeps it somewhere your other tools can reach.
+
+Nothing leaves your computer. The addon makes no network calls and talks to no other players.
+
+## Install
+
+1. Download this repository (Code → Download ZIP) or a release.
+2. Copy the `ForeverLogbook` folder into `World of Warcraft/_forever_/Interface/AddOns/`.
+3. Log in. It starts logging right away; the first `/played` total arrives a few seconds after login.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `/flog` | This character's summary: played time (total and this level), this session, the last level-up, and how much is logged |
+| `/flog played` | Ask the server for a fresh /played (quietly) |
+| `/flog dungeons` | The last five dungeon visits |
+| `/flog help` | The list above |
+
+## What it records
+
+Per character (`Name-Realm`), in the `ForeverLogbookDB` saved variable:
+
+| Field | What |
+|---|---|
+| `name`, `realm`, `class`, `race`, `faction`, `level` | Who |
+| `played` | `{total, level, at}`: the last /played answer in seconds (all time, this level) and when it came |
+| `xp` | `{current, max, rested}` |
+| `money` | Gold in copper |
+| `sessions[]` | `{login, logout, level_start, level_end, money_start, money_end, played_start, played_end, zone}` |
+| `levels[]` | `{level, at, zone, played}` (`played` is filled by the /played asked right after the level-up) |
+| `dungeons[]` | `{name, instance_id, kind, difficulty, difficulty_id, entered, left, level, level_end, group}` |
+| `deaths[]` | `{at, zone, level, dungeon}` |
+| `updated` | When the record last changed |
+
+Times are Unix seconds from your computer's clock. Each list keeps its newest 500 rows. The top level carries `schema = 1`; it only goes up when a change would break a reader.
+
+## Reading it outside the game
+
+WoW writes the file when you log out or `/reload`:
+
+```
+World of Warcraft/_forever_/WTF/Account/<ACCOUNT>/SavedVariables/ForeverLogbook.lua
+```
+
+It's a Lua table (`ForeverLogbookDB = { ... }`). Any Lua can `dofile` it; other languages can use a small Lua-table parser.
+
+## Limits
+
+- A `/reload` counts as a logout and a new login, so it starts a new session row.
+- Played time between /played answers is estimated from the clock (`played_end` at logout is the last answer plus the time since).
+- Deaths record where, not who killed you.
+- The addon only knows what happens while it's installed; it can't backfill earlier play.
+
+## Development
+
+`tests/run.lua` runs the addon against a small fake WoW API through a scripted session (login, /played, a dungeon with a death, a level-up, logout, a second login) and checks every field:
+
+```
+lua5.1 tests/run.lua
+```
+
+CI runs it on every push.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

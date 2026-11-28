@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Forever Logbook
+## Notes: A quiet logbook for every character: /played, sessions, level-ups, XP, gold, dungeon runs and deaths, saved for you (and your desktop tools) to read.
+## Author: Knight of the Old Code
+## Version: 1.0.0
+## Category: Miscellaneous
+## SavedVariables: ForeverLogbookDB
+## IconTexture: Interface\Icons\INV_Misc_Book_09
+
+ForeverLogbook.lua

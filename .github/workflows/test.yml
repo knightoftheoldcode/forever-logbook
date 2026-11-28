@@ -1,0 +1,10 @@
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -y -q lua5.1
+      - run: luac5.1 -p ForeverLogbook/ForeverLogbook.lua
+      - run: lua5.1 tests/run.lua
