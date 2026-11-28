@@ -21,6 +21,8 @@ function CreateFrame()
   local f = { events = {} }
   function f:SetScript(_, fn) self.handler = fn end
   function f:RegisterEvent(e) self.events[e] = true end
+  function f:UnregisterEvent(e) self.events[e] = nil end
+  function f:IsEventRegistered(e) return self.events[e] == true end
   frames[#frames + 1] = f
   return f
 end
@@ -42,23 +44,33 @@ function IsInInstance() return state.inside, state.inside and "party" or "none" 
 function GetInstanceInfo() return state.instance, "party", 1, "Normal", 5, 0, false, 9001 end
 function GetNumGroupMembers() return 2 end
 function RequestTimePlayed() playedRequests = playedRequests + 1 end
--- The chat frame's /played printer, which the addon wraps.
-local printedPlayed = 0
-function ChatFrame_DisplayTimePlayed() printedPlayed = printedPlayed + 1 end
+-- Two chat windows that print /played when they hear TIME_PLAYED_MSG, and
+-- another addon that also listens for it.
+local printedPlayed, otherAddonHeard = 0, 0
+NUM_CHAT_WINDOWS = 10
+for i = 1, 2 do
+  local f = CreateFrame("Frame")
+  f:SetScript("OnEvent", function() printedPlayed = printedPlayed + 1 end)
+  f:RegisterEvent("TIME_PLAYED_MSG")
+  _G["ChatFrame" .. i] = f
+end
+local other = CreateFrame("Frame")
+other:SetScript("OnEvent", function() otherAddonHeard = otherAddonHeard + 1 end)
+other:RegisterEvent("TIME_PLAYED_MSG")
 
 local function fire(event, ...)
+  local listening = {}
   for _, f in ipairs(frames) do
-    if f.events[event] then f.handler(f, event, ...) end
+    if f.events[event] then listening[#listening + 1] = f end
   end
+  for _, f in ipairs(listening) do f.handler(f, event, ...) end
 end
 local function runTimers()
   local t = timers; timers = {}
   for _, fn in ipairs(t) do fn() end
 end
--- What the client does with a /played reply: fire the event, then print it.
 local function playedReply(total, level)
   fire("TIME_PLAYED_MSG", total, level)
-  ChatFrame_DisplayTimePlayed(total, level)
 end
 local failures = 0
 local function check(label, got, want)
@@ -90,8 +102,10 @@ runTimers()
 check("/played asked once after login", playedRequests, 1)
 playedReply(36000, 1800)
 check("our /played reply kept out of chat", printedPlayed, 0)
-ChatFrame_DisplayTimePlayed(36000, 1800) -- the player typing /played
-check("a /played the player typed still prints", printedPlayed, 1)
+check("other addons still hear it", otherAddonHeard, 1)
+runTimers()
+playedReply(36000, 1800) -- the player typing /played
+check("a /played the player typed prints in both chat windows", printedPlayed, 2)
 
 local c = ForeverLogbookDB.characters["Tricorius Moonblade"]
 check("keyed by name and surname", c ~= nil, true)
@@ -132,6 +146,8 @@ runTimers()
 check("/played asked after the level-up", playedRequests, 2)
 playedReply(38400, 0)
 check("level-up gets /played", c.levels[1].played, 38400)
+check("the level-up /played stays out of chat", printedPlayed, 2)
+runTimers()
 clock = clock + 600
 state.inside, state.instance, state.zone = false, nil, "Dun Morogh"
 fire("ZONE_CHANGED_NEW_AREA")
@@ -143,6 +159,13 @@ SlashCmdList.FOREVERLOGBOOK("")
 check("summary printed", #chat >= 4, true)
 SlashCmdList.FOREVERLOGBOOK("dungeons")
 check("dungeon list mentions the run", chat[#chat]:find("Hall of Thanes", 1, true) ~= nil, true)
+
+-- A request the server never answers: chat windows listen again after 10 s.
+SlashCmdList.FOREVERLOGBOOK("played")
+check("chat muted while the request is out", ChatFrame1:IsEventRegistered("TIME_PLAYED_MSG"), false)
+runTimers()
+check("chat listening again after the timeout", ChatFrame1:IsEventRegistered("TIME_PLAYED_MSG"), true)
+check("second chat window too", ChatFrame2:IsEventRegistered("TIME_PLAYED_MSG"), true)
 
 -- Logout. By PLAYER_LOGOUT the real client answers 0 for gold and XP
 -- (issue #1), so the fake does too.
