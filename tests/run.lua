@@ -52,6 +52,8 @@ Settings = {
   RegisterAddOnCategory = noop,
   OpenToCategory = function(id) settingsOpened = id end,
 }
+local centre = {}
+UIErrorsFrame = { AddMessage = function(_, msg) centre[#centre + 1] = msg end }
 C_AddOns = { GetAddOnMetadata = function(_, key) return key == "Version" and "1.0.0" or nil end }
 DEFAULT_CHAT_FRAME = { AddMessage = function(_, msg) chat[#chat + 1] = msg end }
 SlashCmdList = {}
@@ -160,8 +162,22 @@ state.resting = true
 fire("PLAYER_UPDATE_RESTING")
 check("resting in an inn", c.xp.resting, true)
 check("resting read time", c.xp.at, clock)
+-- The alert waits 2 seconds; resting held, so it's announced (#13).
+runTimers()
+check("resting announced mid-screen", centre[#centre], "Resting: log out here for full-rate rested XP")
+check("and in chat", chat[#chat]:find("full-rate rested XP", 1, true) ~= nil, true)
+-- Out and straight back in (a town's edge): nothing new is said.
+local said = #centre
 state.resting = false
 fire("PLAYER_UPDATE_RESTING")
+state.resting = true
+fire("PLAYER_UPDATE_RESTING")
+runTimers()
+check("a flicker at the town's edge stays quiet", #centre, said)
+state.resting = false
+fire("PLAYER_UPDATE_RESTING")
+runTimers()
+check("leaving announced", centre[#centre], "No longer resting")
 
 -- A dungeon run with a death inside.
 state.inside, state.instance, state.zone = true, "Hall of Thanes", "Hall of Thanes"
@@ -248,6 +264,18 @@ check("login line box starts ticked", greet and greet:GetChecked(), true)
 greet:SetChecked(false)
 greet.scripts.OnClick(greet)
 check("unticking saves the setting", ForeverLogbookDB.options.login_line, false)
+local restBox = checkbuttons[2]
+check("resting alerts box starts ticked", restBox and restBox:GetChecked(), true)
+check("panel says whether you're resting", text:find("Not resting: log out in an inn", 1, true) ~= nil, true)
+restBox:SetChecked(false)
+restBox.scripts.OnClick(restBox)
+check("resting alerts setting saved", ForeverLogbookDB.options.resting_alerts, false)
+local quietCentre = #centre
+state.resting = true
+fire("PLAYER_UPDATE_RESTING")
+runTimers()
+check("no resting alert once turned off", #centre, quietCentre)
+state.resting = false
 local before = #chat
 fire("PLAYER_LOGIN")
 runTimers()

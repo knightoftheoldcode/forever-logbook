@@ -314,6 +314,8 @@ local function report()
     add("Played time not known yet (/flog played asks)")
   end
   if session then add("This session %s", duration(now() - session.login)) end
+  add(IsResting() and "Resting now: logging out here earns rested XP at the full rate"
+    or "Not resting: log out in an inn or a city for full-rate rested XP")
   if char.xp and char.xp.max and char.xp.max > 0 then
     add("XP %d / %d; rested %d (%d%% of a level)%s", char.xp.current or 0, char.xp.max, char.xp.rested or 0,
       math.floor(100 * (char.xp.rested or 0) / char.xp.max + 0.5), char.xp.resting and ", resting" or "")
@@ -358,6 +360,7 @@ local function refreshPanel()
     panel.status:SetText(status)
     panel.body:SetText(body)
     panel.greet:SetChecked(ForeverLogbookDB.options.login_line ~= false)
+    panel.rest:SetChecked(ForeverLogbookDB.options.resting_alerts ~= false)
   end
 end
 
@@ -378,8 +381,16 @@ local function makePanel()
   panel.greet:SetScript("OnClick", function(self)
     ForeverLogbookDB.options.login_line = self:GetChecked() and true or false
   end)
+  panel.rest = CreateFrame("CheckButton", nil, panel, "UICheckButtonTemplate")
+  panel.rest:SetPoint("TOPLEFT", panel.greet, "BOTTOMLEFT", 0, -2)
+  local restLabel = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
+  restLabel:SetPoint("LEFT", panel.rest, "RIGHT", 4, 0)
+  restLabel:SetText("Tell me when I start or stop resting (inns and cities)")
+  panel.rest:SetScript("OnClick", function(self)
+    ForeverLogbookDB.options.resting_alerts = self:GetChecked() and true or false
+  end)
   panel.body = panel:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-  panel.body:SetPoint("TOPLEFT", panel.greet, "BOTTOMLEFT", 4, -12)
+  panel.body:SetPoint("TOPLEFT", panel.rest, "BOTTOMLEFT", 4, -12)
   panel.body:SetWidth(580)
   panel.body:SetJustifyH("LEFT")
   panel.body:SetJustifyV("TOP")
@@ -403,13 +414,39 @@ local function openPanel()
   refreshPanel()
 end
 
+-- Resting alerts (#13): WoW only marks resting with a small portrait icon.
+-- Say so when it starts or stops, once the new state has held for 2 seconds
+-- (walking along a town's edge flips it back and forth).
+local announced -- the resting state last announced (or seen at login)
+local RESTING_ON = "Resting: log out here for full-rate rested XP"
+local RESTING_OFF = "No longer resting"
+
+local function restingChanged()
+  local want = IsResting() and true or false
+  C_Timer.After(2, function()
+    local still = IsResting() and true or false
+    if still ~= want or want == announced then
+      return
+    end
+    announced = want
+    if ForeverLogbookDB.options.resting_alerts == false then
+      return
+    end
+    local text = want and RESTING_ON or RESTING_OFF
+    if UIErrorsFrame then
+      UIErrorsFrame:AddMessage(text, 0.62, 0.83, 1.0)
+    end
+    say(text)
+  end)
+end
+
 local function loginLine()
   if not char or ForeverLogbookDB.options.login_line == false then
     return
   end
   local w = week(char)
-  say(string.format("logging %s, level %d · %s this week · /flog options", fullName(char), char.level or 0,
-    duration(w.seconds)))
+  say(string.format("logging %s, level %d · %s this week%s · /flog options", fullName(char), char.level or 0,
+    duration(w.seconds), IsResting() and " · resting" or ""))
 end
 
 SLASH_FOREVERLOGBOOK1 = "/flog"
@@ -442,6 +479,7 @@ frame:SetScript("OnEvent", function(_, event, ...)
     setupCharacter()
     startSession()
     makePanel()
+    announced = IsResting() and true or false -- the login line covers the starting state
     C_Timer.After(5, loginLine)
     -- The game's own login /played usually arrives first; ask only if not.
     C_Timer.After(15, function()
@@ -473,6 +511,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
   elseif event == "PLAYER_XP_UPDATE" or event == "UPDATE_EXHAUSTION" or event == "PLAYER_MONEY"
     or event == "PLAYER_UPDATE_RESTING" then
     snapshot()
+    if event == "PLAYER_UPDATE_RESTING" then
+      restingChanged()
+    end
   elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
     checkInstance()
   elseif event == "PLAYER_DEAD" then
