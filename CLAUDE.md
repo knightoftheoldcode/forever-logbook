@@ -4,7 +4,7 @@ A WoW Forever addon (Lua 5.1, the game's WoW API) that logs /played, sessions, l
 
 ## Vault
 
-- Vault: `~/Dropbox/cvs/vault` (GitHub: `curtisspendlove/cvs-vault`)
+- Vault: `~/src/cvs/vault`, or `~/Dropbox/cvs/vault` on a machine not switched to the git-only vault yet (GitHub: `curtisspendlove/cvs-vault`)
 - Persona: Knight of the Old Code; git identity: kotoc
 - Registry row: `projects/_project-index.md` in the vault
 - Vault notes: `notes/wow-forever.md`; tasks in `tasks/portfolio.md` (WoW Forever Logbook addon)
