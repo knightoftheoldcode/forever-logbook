@@ -65,7 +65,7 @@ It's a Lua table (`ForeverLogbookDB = { ... }`). Any Lua can `dofile` it; other 
 - A `/reload` counts as a logout and a new login, so it starts a new session row.
 - Played time between /played answers is estimated from the clock (`played_end` at logout is the last answer plus the time since).
 - Deaths record where, not who killed you.
-- The logout spot is read as you log out. If the game has already gone blank by then, the last place read during play is saved instead (it's refreshed on every zone or subzone change and every XP, gold or resting update).
+- By the time you log out, the game still names the zone but no longer gives a position, so `x` and `y` come from the last reading during play. The addon reads your position every 5 seconds, so it's at most a few steps off.
 - The addon only knows what happens while it's installed; it can't backfill earlier play.
 
 ## Development

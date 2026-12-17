@@ -47,7 +47,14 @@ function CreateFrame(kind, _, _, template)
   frames[#frames + 1] = f
   return f
 end
-C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+local tickers = {}
+C_Timer = {
+  After = function(_, fn) timers[#timers + 1] = fn end,
+  NewTicker = function(_, fn) tickers[#tickers + 1] = fn; return {} end,
+}
+local function tick()
+  for _, fn in ipairs(tickers) do fn() end
+end
 -- WoW's Settings panel: records the one category and whether it was opened.
 local settingsPanel, settingsOpened
 Settings = {
@@ -280,6 +287,23 @@ check("dungeon logout: no map", s.map, nil)
 check("dungeon logout: no x", s.x, nil)
 check("dungeon logout: no y", s.y, nil)
 
+-- What the real client does (found in game): at logout it still names the
+-- zone but gives no position. The ticker's last reading is used.
+fire("PLAYER_LOGIN")
+check("one location ticker however many logins", #tickers, 1)
+state.inside, state.instance, state.zone, state.subzone = false, nil, "Stormwind City", "Trade District"
+state.map, state.pos = 1453, { 0.6, 0.7 }
+fire("ZONE_CHANGED_NEW_AREA")
+state.pos = { 0.6234, 0.7151 } -- walked a little, no zone event
+tick()
+state.map, state.pos = nil, nil
+fire("PLAYER_LOGOUT")
+s = c.sessions[4]
+check("no position at logout: zone read live", s.subzone, "Trade District")
+check("no position at logout: last map", s.map, 1453)
+check("no position at logout: ticker's x", s.x, 62.3)
+check("no position at logout: ticker's y", s.y, 71.5)
+
 -- A client that has gone blank by logout, like gold and XP in #1: the
 -- last place read during play is saved instead.
 fire("PLAYER_LOGIN")
@@ -288,7 +312,7 @@ state.map, state.pos = 1426, { 0.47, 0.52 }
 fire("ZONE_CHANGED_NEW_AREA")
 state.zone, state.subzone, state.map, state.pos = "", "", nil, nil
 fire("PLAYER_LOGOUT")
-s = c.sessions[4]
+s = c.sessions[5]
 check("blank at logout: last zone kept", s.zone, "Dun Morogh")
 check("blank at logout: last subzone kept", s.subzone, "Kharanos")
 check("blank at logout: last map kept", s.map, 1426)

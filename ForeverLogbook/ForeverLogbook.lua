@@ -81,9 +81,11 @@ local function location()
   return loc
 end
 
--- The last location read during play, kept in case the client answers
--- blank at logout the way it does for gold and XP (#1).
-local lastLocation
+-- The last location read during play. By PLAYER_LOGOUT the client still
+-- names the zone but no longer gives a position (found in game for #31),
+-- the way it answers 0 for gold and XP (#1), so logout falls back to this.
+-- A 5-second ticker keeps it close to where you actually stop.
+local lastLocation, locationTicker
 
 local function noteLocation()
   local loc = location()
@@ -245,9 +247,11 @@ local function closeSession()
   session.played_end = playedNow()
   -- Read where we are now; if the client has already gone blank, use the
   -- last place read during play.
-  local loc = location()
-  if loc.zone == "" and lastLocation then
-    loc = lastLocation
+  local loc, last = location(), lastLocation
+  if last and loc.zone == "" then
+    loc = last
+  elseif last and not loc.x and last.x and last.zone == loc.zone then
+    loc.map, loc.x, loc.y = last.map, last.x, last.y
   end
   session.zone, session.subzone = loc.zone, loc.subzone
   session.map, session.x, session.y = loc.map, loc.x, loc.y
@@ -677,6 +681,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
     setupCharacter()
     startSession()
     makePanel()
+    if not locationTicker and C_Timer.NewTicker then
+      locationTicker = C_Timer.NewTicker(5, noteLocation)
+    end
     announced = IsResting() and true or false -- the login line covers the starting state
     C_Timer.After(5, loginLine)
     -- The game's own login /played usually arrives first; ask only if not.
