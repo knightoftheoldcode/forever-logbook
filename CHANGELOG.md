@@ -2,6 +2,7 @@
 
 ## 1.0.0 (unreleased)
 
+- Sessions now save where you logged out: the subzone (`Goldshire`), the map ID, and x, y on the map, along with the zone ([#31](https://github.com/knightoftheoldcode/forever-logbook/issues/31)).
 - The options page gets a proper look: a header with the book icon and version, the character in its class colour with a resting badge, an XP bar with rested XP, two stat columns, and a scrolling list of every character ([#14](https://github.com/knightoftheoldcode/forever-logbook/issues/14)).
 - An Options > AddOns page (`/flog options`) with this character's stats, the last 7 days, and every character's level, played time and last seen, plus a short login line, on by default, that says it's logging ([#11](https://github.com/knightoftheoldcode/forever-logbook/issues/11)).
 - Says when you start or stop resting, in the middle of the screen and in chat, since the portrait icon is easy to miss around starter towns; on by default; `/flog` says it too, with the rested XP banked ([#13](https://github.com/knightoftheoldcode/forever-logbook/issues/13)).
