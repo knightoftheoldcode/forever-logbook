@@ -42,7 +42,7 @@ Per character, in the `ForeverLogbookDB` saved variable. WoW Forever characters 
 | `played` | `{total, level, at}`: played seconds (all time, this level) as of `at`: the last /played answer, or the estimate taken at a level-up |
 | `xp` | `{current, max, rested, resting, at}`: `rested` is the rested XP bonus left; `resting` is true in an inn or capital, where rested XP grows about four times faster while logged out; `at` is when these were read (the last read during play, never at logout) |
 | `money` | Gold in copper |
-| `sessions[]` | `{login, logout, level_start, level_end, money_start, money_end, played_start, played_end, zone}` |
+| `sessions[]` | `{login, logout, level_start, level_end, money_start, money_end, played_start, played_end, zone, subzone, map, x, y}`: where you logged out is `zone`, `subzone` (`""` in open country), `map` (the game's map ID) and `x`, `y` on that map as percentages to one decimal, like map addons show them. Inside instances the game gives no position, so `map`, `x` and `y` are left out |
 | `levels[]` | `{level, at, zone, played}` (`played` is estimated from the clock at the level-up; the addon doesn't ask the server mid-play) |
 | `dungeons[]` | `{name, instance_id, kind, difficulty, difficulty_id, entered, left, level, level_end, group}` |
 | `deaths[]` | `{at, zone, level, dungeon}` |
@@ -65,6 +65,7 @@ It's a Lua table (`ForeverLogbookDB = { ... }`). Any Lua can `dofile` it; other 
 - A `/reload` counts as a logout and a new login, so it starts a new session row.
 - Played time between /played answers is estimated from the clock (`played_end` at logout is the last answer plus the time since).
 - Deaths record where, not who killed you.
+- By the time you log out, the game still names the zone but no longer gives a position, so `x` and `y` come from the last reading during play. The addon reads your position every 5 seconds, so it's at most a few steps off.
 - The addon only knows what happens while it's installed; it can't backfill earlier play.
 
 ## Development

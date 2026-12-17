@@ -9,7 +9,8 @@ local state = {
   -- WoW Forever: a surname where the realm would be, and no realm (#3).
   name = "Tricorius", surname = "Moonblade", realm = "", class = "WARRIOR", race = "Dwarf", faction = "Alliance",
   level = 14, xp = 1200, xpMax = 7400, rested = 900, money = 12345, resting = false,
-  zone = "Elwynn Forest", inside = false, instance = nil,
+  zone = "Elwynn Forest", subzone = "Goldshire", inside = false, instance = nil,
+  map = 1429, pos = { 0.4213, 0.6577 }, -- x, y from 0 to 1; nil where the game gives none
 }
 local frames, timers, chat, playedRequests = {}, {}, {}, 0
 
@@ -46,7 +47,14 @@ function CreateFrame(kind, _, _, template)
   frames[#frames + 1] = f
   return f
 end
-C_Timer = { After = function(_, fn) timers[#timers + 1] = fn end }
+local tickers = {}
+C_Timer = {
+  After = function(_, fn) timers[#timers + 1] = fn end,
+  NewTicker = function(_, fn) tickers[#tickers + 1] = fn; return {} end,
+}
+local function tick()
+  for _, fn in ipairs(tickers) do fn() end
+end
 -- WoW's Settings panel: records the one category and whether it was opened.
 local settingsPanel, settingsOpened
 Settings = {
@@ -74,6 +82,15 @@ function GetXPExhaustion() return state.rested end
 function IsResting() return state.resting end
 function GetMoney() return state.money end
 function GetRealZoneText() return state.zone end
+function GetSubZoneText() return state.subzone end
+-- C_Map hands back a Vector2D; the real one has GetXY.
+C_Map = {
+  GetBestMapForUnit = function() return state.map end,
+  GetPlayerMapPosition = function()
+    local p = state.pos
+    return p and { x = p[1], y = p[2], GetXY = function(self) return self.x, self.y end } or nil
+  end,
+}
 function IsInInstance() return state.inside, state.inside and "party" or "none" end
 function GetInstanceInfo() return state.instance, "party", 1, "Normal", 5, 0, false, 9001 end
 function GetNumGroupMembers() return 2 end
@@ -185,7 +202,7 @@ runTimers()
 check("leaving announced", centre[#centre], "No longer resting")
 
 -- A dungeon run with a death inside.
-state.inside, state.instance, state.zone = true, "Hall of Thanes", "Hall of Thanes"
+state.inside, state.instance, state.zone, state.subzone, state.pos = true, "Hall of Thanes", "Hall of Thanes", "", nil
 fire("ZONE_CHANGED_NEW_AREA")
 fire("ZONE_CHANGED_NEW_AREA") -- moving between areas inside doesn't open a second row
 check("one dungeon row", #c.dungeons, 1)
@@ -203,7 +220,8 @@ check("nothing asked at a level-up", playedRequests, 0)
 check("level-up gets the estimated /played", c.levels[1].played, 38400)
 check("nothing printed at a level-up", printedPlayed, 2)
 clock = clock + 600
-state.inside, state.instance, state.zone = false, nil, "Dun Morogh"
+state.inside, state.instance, state.zone, state.subzone = false, nil, "Dun Morogh", "Kharanos"
+state.map, state.pos = 1426, { 0.4567, 0.5123 }
 fire("ZONE_CHANGED_NEW_AREA")
 check("dungeon closed on leaving", c.dungeons[1].left, clock)
 check("dungeon level at the end", c.dungeons[1].level_end, 15)
@@ -231,6 +249,10 @@ check("session logout", s.logout, clock)
 check("session level_end", s.level_end, 15)
 check("session played_end", s.played_end, 38400 + 660)
 check("session zone", s.zone, "Dun Morogh")
+check("session subzone", s.subzone, "Kharanos")
+check("session map", s.map, 1426)
+check("session x, as a percentage", s.x, 45.7)
+check("session y, as a percentage", s.y, 51.2)
 check("gold kept at logout", s.money_end, 15000)
 check("character gold kept at logout", c.money, 15000)
 check("XP kept at logout", c.xp.current, 3000)
@@ -244,6 +266,58 @@ check("second session row", #c.sessions, 2)
 runTimers()
 check("asks when the game's login /played doesn't come", playedRequests, 2)
 check("history kept", #c.levels, 1)
+
+-- Logout in open country: no subzone, still a position (#31).
+state.subzone, state.pos = "", { 0.3, 0.75 }
+fire("ZONE_CHANGED")
+fire("PLAYER_LOGOUT")
+s = c.sessions[2]
+check("open country: subzone empty", s.subzone, "")
+check("open country: x", s.x, 30)
+check("open country: y", s.y, 75)
+
+-- Logout in a dungeon: the game gives no position there.
+fire("PLAYER_LOGIN")
+state.inside, state.instance, state.zone, state.pos = true, "Hall of Thanes", "Hall of Thanes", nil
+fire("ZONE_CHANGED_NEW_AREA")
+fire("PLAYER_LOGOUT")
+s = c.sessions[3]
+check("dungeon logout: zone", s.zone, "Hall of Thanes")
+check("dungeon logout: no map", s.map, nil)
+check("dungeon logout: no x", s.x, nil)
+check("dungeon logout: no y", s.y, nil)
+
+-- What the real client does (found in game): at logout it still names the
+-- zone but gives no position. The ticker's last reading is used.
+fire("PLAYER_LOGIN")
+check("one location ticker however many logins", #tickers, 1)
+state.inside, state.instance, state.zone, state.subzone = false, nil, "Stormwind City", "Trade District"
+state.map, state.pos = 1453, { 0.6, 0.7 }
+fire("ZONE_CHANGED_NEW_AREA")
+state.pos = { 0.6234, 0.7151 } -- walked a little, no zone event
+tick()
+state.map, state.pos = nil, nil
+fire("PLAYER_LOGOUT")
+s = c.sessions[4]
+check("no position at logout: zone read live", s.subzone, "Trade District")
+check("no position at logout: last map", s.map, 1453)
+check("no position at logout: ticker's x", s.x, 62.3)
+check("no position at logout: ticker's y", s.y, 71.5)
+
+-- A client that has gone blank by logout, like gold and XP in #1: the
+-- last place read during play is saved instead.
+fire("PLAYER_LOGIN")
+state.inside, state.instance, state.zone, state.subzone = false, nil, "Dun Morogh", "Kharanos"
+state.map, state.pos = 1426, { 0.47, 0.52 }
+fire("ZONE_CHANGED_NEW_AREA")
+state.zone, state.subzone, state.map, state.pos = "", "", nil, nil
+fire("PLAYER_LOGOUT")
+s = c.sessions[5]
+check("blank at logout: last zone kept", s.zone, "Dun Morogh")
+check("blank at logout: last subzone kept", s.subzone, "Kharanos")
+check("blank at logout: last map kept", s.map, 1426)
+check("blank at logout: last x kept", s.x, 47)
+state.zone, state.subzone, state.map, state.pos = "Dun Morogh", "Kharanos", 1426, { 0.47, 0.52 }
 
 -- A realm, if the game ever gives one, joins the key.
 state.realm = "Elune"

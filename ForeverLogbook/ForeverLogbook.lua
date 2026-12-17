@@ -4,7 +4,8 @@
 --   played    /played totals (all time and this level), from the game's
 --             own /played at login, estimated from the clock in between
 --   sessions  one row per login: start and end time, level, played time
---             and gold at each end, and the zone you logged out in
+--             and gold at each end, and where you logged out (zone,
+--             subzone, map and x, y)
 --   levels    one row per level-up: when, where, and /played at that moment
 --   dungeons  one row per instance visit: name, difficulty, level, in and out
 --   deaths    one row per death: when, where, and at what level
@@ -49,6 +50,51 @@ local function zone()
   return (z and z ~= "") and z or (GetZoneText and GetZoneText() or "")
 end
 
+-- Where the player stands: zone, subzone ("Goldshire", "" in open country),
+-- the map ID and x, y on that map as percentages to one decimal, the way
+-- map addons show them (#31). Inside instances the game gives no position,
+-- so map, x and y come back nil there.
+local function round1(v)
+  return math.floor(v * 1000 + 0.5) / 10
+end
+
+local function location()
+  local loc = { zone = zone(), subzone = GetSubZoneText and GetSubZoneText() or "" }
+  if C_Map and C_Map.GetBestMapForUnit then
+    local map = C_Map.GetBestMapForUnit("player")
+    local pos = map and C_Map.GetPlayerMapPosition(map, "player")
+    if pos then
+      local x, y = pos.x, pos.y
+      if pos.GetXY then
+        x, y = pos:GetXY()
+      end
+      loc.map, loc.x, loc.y = map, x, y
+    end
+  elseif GetPlayerMapPosition then -- older clients without C_Map
+    loc.x, loc.y = GetPlayerMapPosition("player")
+  end
+  if not loc.x or not loc.y or (loc.x == 0 and loc.y == 0) then -- 0, 0 means unknown
+    loc.map, loc.x, loc.y = nil, nil, nil
+  else
+    loc.x, loc.y = round1(loc.x), round1(loc.y)
+  end
+  return loc
+end
+
+-- The last location read during play. By PLAYER_LOGOUT the client still
+-- names the zone but no longer gives a position (found in game for #31),
+-- the way it answers 0 for gold and XP (#1), so logout falls back to this.
+-- A 5-second ticker keeps it close to where you actually stop.
+local lastLocation, locationTicker
+
+local function noteLocation()
+  local loc = location()
+  if loc.zone ~= "" then
+    lastLocation = loc
+  end
+  return loc
+end
+
 -- The addon never touches chat (issue #7). WoW Forever prints /played at
 -- every login and the addon reads that reply (TIME_PLAYED_MSG); it asks
 -- the server itself only when no reply has come 15 seconds after login,
@@ -83,6 +129,7 @@ local function snapshot()
     }
   end
   char.updated = now()
+  noteLocation()
 end
 
 -- WoW Forever characters have surnames and no realm: UnitFullName gives
@@ -198,7 +245,16 @@ local function closeSession()
   session.level_end = char.level
   session.money_end = char.money
   session.played_end = playedNow()
-  session.zone = zone()
+  -- Read where we are now; if the client has already gone blank, use the
+  -- last place read during play.
+  local loc, last = location(), lastLocation
+  if last and loc.zone == "" then
+    loc = last
+  elseif last and not loc.x and last.x and last.zone == loc.zone then
+    loc.map, loc.x, loc.y = last.map, last.x, last.y
+  end
+  session.zone, session.subzone = loc.zone, loc.subzone
+  session.map, session.x, session.y = loc.map, loc.x, loc.y
   closeDungeon()
 end
 
@@ -625,6 +681,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
     setupCharacter()
     startSession()
     makePanel()
+    if not locationTicker and C_Timer.NewTicker then
+      locationTicker = C_Timer.NewTicker(5, noteLocation)
+    end
     announced = IsResting() and true or false -- the login line covers the starting state
     C_Timer.After(5, loginLine)
     -- The game's own login /played usually arrives first; ask only if not.
@@ -662,6 +721,9 @@ frame:SetScript("OnEvent", function(_, event, ...)
     end
   elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
     checkInstance()
+    noteLocation()
+  elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_INDOORS" then
+    noteLocation()
   elseif event == "PLAYER_DEAD" then
     push(char.deaths, { at = now(), zone = zone(), level = UnitLevel("player"),
       dungeon = dungeon and dungeon.name or nil })
@@ -671,7 +733,8 @@ frame:SetScript("OnEvent", function(_, event, ...)
 end)
 
 for _, e in ipairs({ "PLAYER_LOGIN", "TIME_PLAYED_MSG", "PLAYER_LEVEL_UP", "PLAYER_XP_UPDATE",
-  "UPDATE_EXHAUSTION", "PLAYER_MONEY", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "PLAYER_DEAD",
+  "UPDATE_EXHAUSTION", "PLAYER_MONEY", "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED",
+  "ZONE_CHANGED_INDOORS", "PLAYER_DEAD",
   "PLAYER_UPDATE_RESTING", "PLAYER_LOGOUT" }) do
   frame:RegisterEvent(e)
 end
