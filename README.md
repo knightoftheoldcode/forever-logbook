@@ -1,4 +1,17 @@
-# Forever Logbook
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/kotoc-mark.svg">
+    <img src=".github/assets/kotoc-mark-light.svg" alt="Knight of the Old Code: a heater shield holding a terminal prompt" width="64">
+  </picture>
+</p>
+
+<h1 align="center">Forever Logbook</h1>
+
+<p align="center">A quiet logbook for every WoW Forever character.</p>
+
+<p align="center">A <a href="https://github.com/knightoftheoldcode">Knight of the Old Code</a> project · <a href="https://knightoftheoldcode.dev">knightoftheoldcode.dev</a></p>
+
+---
 
 A quiet logbook for every character in WoW Forever. It notes your /played time, each play session, every level-up, your dungeon runs and deaths, and your latest XP and gold. Solo, duo or with a group.
 
